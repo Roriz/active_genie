@@ -6,6 +6,4 @@ ActiveGenie::Eval.define 'extractor_with_litote' do
     schema = JSON.parse(JSON.generate(input['schema']), symbolize_names: true) # ActiveGenie takes symbol keys
     ActiveGenie::Extractor.with_litote(input['text'], schema, config: input['config'] || {})
   end
-
-  grader :fields
 end

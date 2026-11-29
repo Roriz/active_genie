@@ -15,6 +15,4 @@ ActiveGenie::Eval.define 'scorer_by_jury_bench' do
     end
     ActiveGenie::Scorer.by_jury_bench(input['text'], input['criteria'], juries:, config:)
   end
-
-  grader :band
 end
