@@ -59,12 +59,12 @@ The codes come in three groups: `AG-E0xx` for configuration, `AG-E1xx` for provi
 | [AG-E211](#ag-e211) | `Eval::UnknownCheckError` | A `fields` gold uses a check that doesn't exist. |
 | [AG-E212](#ag-e212) | `Eval::UnknownListCheckError` | A `list` gold uses a check type that doesn't exist. |
 | [AG-E213](#ag-e213) | `Eval::UnknownModeError` | `MODE=` is not `quick` or `full`. |
-| [AG-E214](#ag-e214) | `Eval::MissingGoldError` | A graded case has no gold. |
+| [AG-E214](#ag-e214) | `Eval::MissingGoldError` | Saving a baseline while some cases have no gold. |
 | [AG-E215](#ag-e215) | `Eval::InvalidJsonlError` | A `.jsonl` line isn't valid JSON. |
 | [AG-E216](#ag-e216) | `Eval::JudgeConfigMissingError` | A case needs the judge and `evals/config.yml` pins none. |
 | [AG-E217](#ag-e217) | `Eval::MalformedJudgeAnswerError` | The judge answered in the wrong shape. |
 | [AG-E218](#ag-e218) | `Eval::InvalidLabelPassError` | A label's pass is not `a` or `b`. |
-| [AG-E219](#ag-e219) | `Eval::CustomGraderLabelingError` | Labeling an eval with a custom grader. |
+| [AG-E219](#ag-e219) | `Eval::CustomGraderLabelingError` | `eval:blind` or `eval:accept` on an eval with a custom grader. |
 | [AG-E220](#ag-e220) | `Eval::InvalidWinnerLabelError` | A winner label is not `a`, `b` or `either`. |
 | [AG-E221](#ag-e221) | `Eval::InvalidListLabelError` | A list label is not an array. |
 | [AG-E222](#ag-e222) | `Eval::NoRunToBaselineError` | Saving a baseline with no run for the current code. |
@@ -75,6 +75,8 @@ The codes come in three groups: `AG-E0xx` for configuration, `AG-E1xx` for provi
 | [AG-E227](#ag-e227) | `Eval::FrozenCheckpointChangedError` | A checkpoint with a baseline was edited. |
 | [AG-E228](#ag-e228) | `Eval::InvalidCheckpointSlugError` | A new checkpoint has no slug, or one that isn't snake_case. |
 | [AG-E229](#ag-e229) | `Eval::UnknownCheckpointError` | `EVAL=<name>/<checkpoint>` pins a checkpoint that doesn't exist. |
+| [AG-E230](#ag-e230) | `Eval::UnknownGoldShapeError` | A gold has no key that says how to grade it. |
+| [AG-E231](#ag-e231) | `Eval::MixedGoldShapesError` | The golds of one eval have different shapes. |
 
 ## Configuration
 
@@ -286,8 +288,9 @@ without a backtrace. See the [evals guide](/guides/evals).
 
 **Raised when** `evals/config.yml` doesn't exist under the app root.
 
-**How to fix:** run `rake active_genie:eval:install` from the app root. It writes `evals/config.yml`,
-`evals/README.md` and `evals/.gitignore`, and never overwrites a file.
+**How to fix:** start an eval from the app root with `rake active_genie:eval:new EVAL=ticket_router`.
+It writes `evals/config.yml` (every setting in it is optional), `evals/README.md`,
+`evals/LABELING.md`, `evals/.gitignore` and the eval's first checkpoint, and never overwrites a file.
 
 ### AG-E202 ConfigSyntaxError {#ag-e202}
 
@@ -295,8 +298,8 @@ without a backtrace. See the [evals guide](/guides/evals).
 
 **Raised when** `evals/config.yml` isn't valid YAML.
 
-**How to fix:** fix the line the YAML error names. The file `rake active_genie:eval:install` writes is
-the reference.
+**How to fix:** fix the line the YAML error names. Every key is optional; the file
+`rake active_genie:eval:new` writes is the reference.
 
 ### AG-E203 DefineOutsideLoadError {#ag-e203}
 
@@ -305,9 +308,9 @@ the reference.
 **Raised when** `ActiveGenie::Eval.define` runs anywhere but in an `evals/<name>/<checkpoint>/eval.rb`
 that `ActiveGenie::Eval.load!` reads.
 
-**How to fix:** put the `define` block in a checkpoint's `eval.rb` (`rake "active_genie:eval:new[name]"`
-writes the first one), and don't require or load that file yourself. The rake tasks load every
-`evals/*/*/eval.rb`.
+**How to fix:** put the `define` block in a checkpoint's `eval.rb` (`rake active_genie:eval:new EVAL=name`
+writes the first one), and don't require or load that file yourself. The rake tasks load the
+`eval.rb` of each eval's newest checkpoint (or the one `EVAL=` pins), never an older one.
 
 ### AG-E204 EvalNameMismatchError {#ag-e204}
 
@@ -324,7 +327,7 @@ writes the first one), and don't require or load that file yourself. The rake ta
 **Raised when** `EVAL=` (or `ActiveGenie::Eval.fetch`) names an eval that has no
 `evals/<name>/<checkpoint>/eval.rb`. The message lists the evals there are.
 
-**How to fix:** pass one of those names, or start the eval with `rake "active_genie:eval:new[name]"`.
+**How to fix:** pass one of those names, or start the eval with `rake active_genie:eval:new EVAL=name`.
 
 ### AG-E206 InvalidEvalNameError {#ag-e206}
 
@@ -333,7 +336,7 @@ writes the first one), and don't require or load that file yourself. The rake ta
 **Raised when** a new eval gets a name that isn't snake_case, such as `Ticket Router`.
 
 **How to fix:** use lowercase letters, digits and underscores, starting with a letter:
-`rake "active_genie:eval:new[ticket_router]"`.
+`rake active_genie:eval:new EVAL=ticket_router`.
 
 ### AG-E207 InvalidVariantNameError {#ag-e207}
 
@@ -367,8 +370,9 @@ writes the first one), and don't require or load that file yourself. The rake ta
 
 **Raised when** `eval.rb` names a grader the engine doesn't have.
 
-**How to fix:** use `:fields`, `:band`, `:list`, `:rubric` or `:winner`, or a block
-`{ |output, gold, row| ... }` that returns true, false or a Hash with `"pass"`.
+**How to fix:** remove `grader`: the gold's shape picks it. Or use `:fields`, `:band`, `:list`,
+`:rubric` or `:winner`, or a block `{ |output, gold, row| ... }` that returns true, false or a Hash
+with `"pass"`.
 
 ### AG-E211 UnknownCheckError {#ag-e211}
 
@@ -401,11 +405,14 @@ that uses another.
 
 `ActiveGenie::Eval::MissingGoldError`
 
-**Raised when** a case is graded and its row has no gold.
+**Raised when** `active_genie:eval:save` runs while some cases that run have no gold yet, written in
+`cases.jsonl` or made from a label in `labels.jsonl`. Nothing is run or saved. The message names the
+cases.
 
-**How to fix:** add a `gold` to the row in `evals/<name>/<checkpoint>/cases.jsonl`, or label it with
-`active_genie:eval:blind` and `active_genie:eval:label`. `rake active_genie:eval:check` lists every
-row without one.
+**How to fix:** a baseline only counts cases with a gold. Have two coding agents label them by
+following `evals/LABELING.md` (`rake active_genie:eval:blind EVAL=<name>` prints what they label), or
+read the outputs and accept the right ones with `rake active_genie:eval:accept EVAL=<name>`, or set
+`"status": "excluded"` on a row to leave it out. `rake active_genie:eval:check` lists them too.
 
 ### AG-E215 InvalidJsonlError {#ag-e215}
 
@@ -422,8 +429,10 @@ a line break inside a string is the usual cause), then run `rake active_genie:ev
 
 `ActiveGenie::Eval::JudgeConfigMissingError`
 
-**Raised when** a case needs the LLM judge and `evals/config.yml` has no `judge:`, or a judge without
-`provider` or `model`.
+**Raised when** a case needs the LLM judge (a `rubric` gold, or a `fields` gold with a field marked
+`judge: true`) and `evals/config.yml` has no `judge:`, or a judge without `provider` or `model`.
+`rake active_genie:eval:check` reports it, with the first case that needs it. An eval with neither
+needs no judge.
 
 **How to fix:** pin the judge in `evals/config.yml`, and keep it fixed: its verdicts are cached in
 `evals/judge/<model>.jsonl`, and a new judge means a new baseline.
@@ -456,11 +465,11 @@ follows function calling better.
 
 `ActiveGenie::Eval::CustomGraderLabelingError`
 
-**Raised when** `active_genie:eval:label` runs on an eval whose grader is a block, which has no gold
-fields to label.
+**Raised when** `active_genie:eval:blind` or `active_genie:eval:accept` runs on an eval whose grader is
+a block. Labels can't make the gold a custom block reads.
 
-**How to fix:** set each row's `"status"` in `cases.jsonl` by hand: `decided` to run it,
-`excluded` to skip it.
+**How to fix:** write each row's `"gold"` in `cases.jsonl` by hand, in the shape your block reads. Or
+remove the `grader` block, and the gold's shape picks a built-in grader that labels can fill.
 
 ### AG-E220 InvalidWinnerLabelError {#ag-e220}
 
@@ -486,7 +495,8 @@ fields to label.
 **Raised when** `active_genie:eval:save` finds no run for the current code. Runs are keyed by a hash
 of the watched files, so a code change needs a new run.
 
-**How to fix:** run `rake active_genie:eval:full EVAL=<name>`, then save.
+**How to fix:** run `rake active_genie:eval:save EVAL=<name>` again and answer yes: it runs what the
+baseline is missing first.
 
 ### AG-E223 IncompleteRunError {#ag-e223}
 
@@ -494,8 +504,8 @@ of the watched files, so a code change needs a new run.
 
 **Raised when** `active_genie:eval:save` finds cases of the run missing or errored.
 
-**How to fix:** run `rake active_genie:eval:full EVAL=<name>` again. It reruns only the missing and
-errored cases, and a baseline needs every case.
+**How to fix:** run `rake active_genie:eval:save EVAL=<name>` again. It reruns only the missing and
+errored cases, then saves. A baseline needs every case.
 
 ### AG-E224 UnjudgedRunError {#ag-e224}
 
@@ -503,7 +513,8 @@ errored cases, and a baseline needs every case.
 
 **Raised when** `active_genie:eval:save` finds cases still waiting for the LLM judge.
 
-**How to fix:** run the eval again to judge them, or pass `FORCE=1` to save them unjudged.
+**How to fix:** run `rake active_genie:eval:save EVAL=<name>` again to judge them, or pass `FORCE=1` to
+save them unjudged.
 
 ### AG-E225 DirtyWorktreeError {#ag-e225}
 
@@ -544,7 +555,7 @@ The message names the files that changed.
 (`git checkout -- evals/<name>/<checkpoint>`), then make a new checkpoint and edit that one:
 
 ```shell
-rake "active_genie:eval:checkpoint[ticket_router,more_refund_cases]"
+rake active_genie:eval:checkpoint EVAL=ticket_router SLUG=more_refund_cases
 ```
 
 It copies `eval.rb`, `cases.jsonl`, `labels.jsonl` and `NOTICE.md` into a new draft, and the next run
@@ -554,11 +565,11 @@ reuses the cached outputs of every case that didn't change.
 
 `ActiveGenie::Eval::InvalidCheckpointSlugError`
 
-**Raised when** `active_genie:eval:checkpoint[name,slug]` (or `active_genie:eval:new[name,slug]`) gets
-no slug, or one that isn't snake_case.
+**Raised when** `active_genie:eval:checkpoint` (or `active_genie:eval:new` with a `SLUG=`) gets no
+slug, or one that isn't snake_case.
 
 **How to fix:** name the change in lowercase letters, digits and underscores, starting with a letter,
-for example `rake "active_genie:eval:checkpoint[ticket_router,more_refund_cases]"`.
+for example `rake active_genie:eval:checkpoint EVAL=ticket_router SLUG=more_refund_cases`.
 
 ### AG-E229 UnknownCheckpointError {#ag-e229}
 
@@ -569,3 +580,32 @@ its checkpoints.
 
 **How to fix:** pin one of those folders by its full name or by its timestamp
 (`EVAL=ticket_router/20260101120000`), or pass `EVAL=ticket_router` to run the newest one.
+
+### AG-E230 UnknownGoldShapeError {#ag-e230}
+
+`ActiveGenie::Eval::UnknownGoldShapeError`
+
+**Raised when** a gold has none of the keys that pick a grader: `fields`, `band`, `checks`, `winner` or
+`rubric`. `rake active_genie:eval:check` reports it, and a run raises it if it grades such a gold.
+
+**How to fix:** give the gold one of these shapes, or grade with your own block in `eval.rb`
+(`grader { |output, gold, row| ... }`):
+
+```json
+{"fields": {"intent": {"present": true, "check": "eq", "value": "refund"}}}
+{"band": [60, 100]}
+{"checks": [{"type": "any_item", "any_of": ["apple"]}]}
+{"winner": "a"}
+{"rubric": "Polite and answers the question.", "band": [70, 100]}
+```
+
+### AG-E231 MixedGoldShapesError {#ag-e231}
+
+`ActiveGenie::Eval::MixedGoldShapesError`
+
+**Raised when** the golds of one eval have different shapes (some `fields`, some `band`), or a shape
+other than the `grader` its `eval.rb` names. A gold written in `cases.jsonl` and one made from
+`labels.jsonl` count the same. `rake active_genie:eval:check` reports it with example cases of each.
+
+**How to fix:** one eval grades every case the same way, so give every gold the same shape. For a
+different kind of answer, make a second eval with `rake active_genie:eval:new EVAL=other_name`.

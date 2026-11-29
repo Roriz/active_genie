@@ -54,7 +54,7 @@
     `config.log.add_observer` raises `ActiveGenie::InvalidLogScopeError`. A `BaseModule` subclass
     without `call` raises `ActiveGenie::CallNotImplementedError`.
   - **`ActiveGenie::ProviderServerError` is removed.** Nothing raised it.
-  - **Eval errors split.** `ActiveGenie::Eval::Error` is now the base of 29 specific classes, such as
+  - **Eval errors split.** `ActiveGenie::Eval::Error` is now the base of 31 specific classes, such as
     `Eval::ConfigMissingError` and `Eval::UnknownEvalError`, each with its own code (`AG-E2xx`).
     `rescue ActiveGenie::Eval::Error` still catches them all. The eval rake tasks print any
     `ActiveGenie::Error` without a backtrace.
@@ -79,8 +79,8 @@
   another provider's default model without a word. It now raises `InvalidModelError`, which shows the
   `providers.default` to set. A provider's own `default_model` now always resolves to that provider.
 - **`ActiveGenie::Eval::Scaffold` is removed.** It shipped in rc2. Write the starting files with
-  `rake active_genie:eval:install` and `rake "active_genie:eval:new[name]"`, which now live in
-  `lib/tasks/eval_install.rake` and which `ActiveGenie.load_tasks` loads. The templates moved from
+  `rake active_genie:eval:new EVAL=name`, which now lives in `lib/tasks/eval_install.rake` and which
+  `ActiveGenie.load_tasks` loads. The templates moved from
   `lib/active_genie/eval/templates/` to `lib/tasks/templates/eval/`. A name that isn't snake_case
   raises `ActiveGenie::Eval::InvalidEvalNameError` (`AG-E206`), still an `Eval::Error`, and the task
   prints it without a backtrace.
@@ -91,29 +91,25 @@
   `evals/<name>/<timestamp>_initial/` as `eval.rb`, `cases.jsonl` and `labels.jsonl`.
   - **Renamed files.** `datasets.jsonl` is `cases.jsonl` and `gold.jsonl` (the blind labeling passes)
     is `labels.jsonl`, in the engine, the tasks, the templates and the error messages.
-  - **Computed statuses.** A `draft` row's status (`draft`, `queued`, `confirmed`, `dropped`) is
-    computed from `labels.jsonl` every time a checkpoint is read, with the same rules as before.
-    Rows store only `draft`, `decided` and `excluded`; `active_genie:eval:check` rejects a stored
-    `confirmed`, `queued` or `dropped` (change them to `draft`). `active_genie:eval:label` no longer
-    writes into the cases: it reports the counts and the fields that wait for a decision.
+  - **Computed statuses.** A row's status is computed from `labels.jsonl` every time a checkpoint is
+    read; nothing is written back into the cases (see the first-checkpoint flow below for the rules).
     `Eval::Labeling.merge` and `Eval::Store.write_rows` are gone; `Eval::Labeling.statuses` and
     `Eval::Store.stored_rows` replace them.
   - **Selection.** `EVAL=<name>` (and `EVAL=all`) runs each eval's newest checkpoint;
     `EVAL=<name>/<checkpoint>`, or `<name>/<timestamp>`, pins one. A pin that doesn't exist raises
-    `Eval::UnknownCheckpointError` (`AG-E229`). Reports, `status` and the suite summary name the
+    `Eval::UnknownCheckpointError` (`AG-E229`). Reports, `check` and the suite summary name the
     checkpoint. Only the newest checkpoint's `eval.rb` (or the pinned one's) is loaded, so a broken
     `eval.rb` in an old checkpoint doesn't break the eval. The checks that cover every checkpoint
     read and hash its files instead. `Eval.checkpoints` is gone.
   - **Freezing.** `active_genie:eval:save` freezes the checkpoint: `BASE.json` records the checkpoint
     and a SHA-256 of its `eval.rb`, `cases.jsonl` and `labels.jsonl`. `active_genie:eval:check` (and so
     every run) fails, and `save` refuses, once a frozen checkpoint's files change, with
-    `Eval::FrozenCheckpointChangedError` (`AG-E227`). `save` lists the rows still waiting for labels
-    and saves anyway.
-  - **New task: `rake "active_genie:eval:checkpoint[name,slug]"`.** It copies the newest checkpoint's
+    `Eval::FrozenCheckpointChangedError` (`AG-E227`).
+  - **New task: `rake active_genie:eval:checkpoint EVAL=name SLUG=slug`.** It copies the newest checkpoint's
     `eval.rb`, `cases.jsonl`, `labels.jsonl` and `NOTICE.md` into a new draft. The slug is required
     (`Eval::InvalidCheckpointSlugError`, `AG-E228`). While a checkpoint is a draft, `check` prints its
-    row-level diff against the one before it. `active_genie:eval:new[name]` writes
-    `<name>/<timestamp>_initial/` (an optional second argument sets the slug).
+    row-level diff against the one before it. `active_genie:eval:new` writes
+    `<name>/<timestamp>_initial/` (`SLUG=` sets another slug).
   - **Cache reuse across checkpoints.** A run reuses the output of any other checkpoint of the same
     eval (runs or baselines) for a case with the same input, provider, model and code hash, and copies
     it into its own run. The code hash now counts `eval.rb` by its content instead of its path.
@@ -123,6 +119,57 @@
   `evals/<name>/20261129000000_initial/`, with no baseline yet. The hh-rlhf import script and its raw
   data moved from `evals/comparator/sources/hh_rlhf/` to the unshipped `tasks/eval_sources/hh_rlhf/`;
   the checkpoint keeps the `NOTICE.md`. The stale root `eval/` entry is gone from `.gitignore`.
+- **A first checkpoint with no eval knowledge (breaking for the eval engine).** The main path is now:
+  `eval:new` -> point `call` at the feature -> paste inputs -> two coding agents label them by
+  following `evals/LABELING.md` -> `eval:check` -> run -> `eval:save`. There is no compatibility
+  layer.
+  - **No `active_genie:eval:install`.** `active_genie:eval:new` writes `evals/config.yml`,
+    `evals/README.md`, the new `evals/LABELING.md` and `evals/.gitignore` when they are missing.
+  - **`EVAL=` and `SLUG=`.** `eval:new EVAL=name` and `eval:checkpoint EVAL=name SLUG=slug` work like
+    the bracket forms, which still work. Docs and error messages show the `EVAL=` form.
+  - **`config.yml` needs nothing.** Without `dev:`, runs use the app's own ActiveGenie config, and
+    `check` no longer warns about it. The judge is needed only when a gold asks for it (a `rubric`
+    gold or a `judge: true` field); `check` then reports `Eval::JudgeConfigMissingError` (`AG-E216`)
+    with the first case that needs it. The template is all commented-out options.
+  - **The gold's shape picks the grader.** `fields`, `band`, `checks` (list), `winner` and `rubric`
+    golds are graded by their key, so `eval.rb` needs no `grader` (a block still grades with your own
+    code, and a name still pins the shape). `check` reports a gold with no known key
+    (`Eval::UnknownGoldShapeError`, `AG-E230`) and an eval whose golds mix shapes, or don't match the
+    named grader (`Eval::MixedGoldShapesError`, `AG-E231`). `Definition#grader` is nil by default
+    (was `"fields"`). The gem's own `eval.rb` files dropped their `grader` lines.
+  - **Cases can be `id` and `input` only.** Without a `pool`, a stable 30% of the cases go to `test`,
+    picked from a hash of the id, so a case never moves when rows are added. A written pool wins.
+  - **Gold from two blind agent labels.** When a row has no `gold`, pass a's `values` in
+    `labels.jsonl` become its gold, in full form: fields `eq` (or `present: false` when empty), a
+    score a band of ±10 (within 0..100), a list an `any_item` check per item, a winner itself. A gold
+    written in the row still wins. Pass b (and pass a, against a written gold) is graded against it.
+    A disagreement no longer stops the case: it runs on the first label (the written gold, else pass
+    a), and `check` and the report list it. The statuses are now `no_gold`, `one_label`, `agreed`,
+    `disagreed`, `dropped` and `decided` (computed), plus `decided` and `excluded` (written by a
+    person). `draft`, `queued` and `confirmed` are gone: `check` rejects a stored `draft`, so remove
+    it. A row with a written gold and `"on_disagreement": "drop"` counts only once both passes agree
+    with it, and is still dropped when one disagrees.
+  - **`active_genie:eval:blind`** prints the cases still missing a label (pass a, then pass b), with
+    their inputs and the shape of the answer, as plain text for an agent. It never shows an output, a
+    gold or another pass's label.
+  - **New task: `active_genie:eval:accept EVAL=name`** (free). For each case without a gold, it shows
+    the input, the last cached output, its reasoning and the gold it would make, and asks
+    `[a]ccept / [s]kip / [q]uit`. An accepted output is appended to `labels.jsonl` as pass a with the
+    labeler `you`, which counts as settled by a person (`decided`). It reads the first variant
+    (`VARIANT=` for another) and a twin row's own output, and needs a terminal.
+  - **Cases without a gold run, but don't count.** They are left out of every rate, and the report
+    lists them under `NO GOLD`. `eval:save` refuses while any running case has no gold
+    (`Eval::MissingGoldError`, `AG-E214`, now raised by `save` with the case ids, not by grading).
+  - **`active_genie:eval:status` and `active_genie:eval:label` are gone.** `check` prints what
+    `status` printed (one line per eval; with `EVAL=`, its size and diversity) before its checks, and
+    lists each disagreement with the labels' answers, as `label` did.
+  - **`eval:save` runs the missing repeats.** A baseline is three complete full runs
+    (`Eval::Baseline::REPLICATES`). When some are missing, `save` shows the plan and the cost, asks
+    (the same `YES=1` rule as a run), runs them, then saves. `REPEAT=3` is no longer needed for a
+    baseline. It checks the gold and the committed watched files before it spends anything, and warns
+    about cases saved on labels that disagree.
+  - **`eval:save` works on any branch** once the watched files are committed (`FORCE=1` still saves
+    with uncommitted ones). The baseline is the code in that commit, and merges with it.
 - **Fix: `InvalidLogOutputError` was a `NameError`.** Its file was never loaded, so setting
   `config.log.output` to something that can't be called raised `NameError` instead.
 
