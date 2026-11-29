@@ -54,7 +54,7 @@
     `config.log.add_observer` raises `ActiveGenie::InvalidLogScopeError`. A `BaseModule` subclass
     without `call` raises `ActiveGenie::CallNotImplementedError`.
   - **`ActiveGenie::ProviderServerError` is removed.** Nothing raised it.
-  - **Eval errors split.** `ActiveGenie::Eval::Error` is now the base of 26 specific classes, such as
+  - **Eval errors split.** `ActiveGenie::Eval::Error` is now the base of 29 specific classes, such as
     `Eval::ConfigMissingError` and `Eval::UnknownEvalError`, each with its own code (`AG-E2xx`).
     `rescue ActiveGenie::Eval::Error` still catches them all. The eval rake tasks print any
     `ActiveGenie::Error` without a backtrace.
@@ -84,6 +84,43 @@
   `lib/active_genie/eval/templates/` to `lib/tasks/templates/eval/`. A name that isn't snake_case
   raises `ActiveGenie::Eval::InvalidEvalNameError` (`AG-E206`), still an `Eval::Error`, and the task
   prints it without a backtrace.
+- **Evals are checkpoints (breaking for the eval layout).** An eval is now a series of checkpoints,
+  `evals/<name>/<timestamp>_<slug>/`, named like Rails migrations, each with its own `eval.rb`,
+  `cases.jsonl`, `labels.jsonl`, `NOTICE.md` (for outside data), `baselines/` and `runs/`. There is no
+  compatibility layer: move each `evals/<name>/{eval.rb,datasets.jsonl,gold.jsonl}` into
+  `evals/<name>/<timestamp>_initial/` as `eval.rb`, `cases.jsonl` and `labels.jsonl`.
+  - **Renamed files.** `datasets.jsonl` is `cases.jsonl` and `gold.jsonl` (the blind labeling passes)
+    is `labels.jsonl`, in the engine, the tasks, the templates and the error messages.
+  - **Computed statuses.** A `draft` row's status (`draft`, `queued`, `confirmed`, `dropped`) is
+    computed from `labels.jsonl` every time a checkpoint is read, with the same rules as before.
+    Rows store only `draft`, `decided` and `excluded`; `active_genie:eval:check` rejects a stored
+    `confirmed`, `queued` or `dropped` (change them to `draft`). `active_genie:eval:label` no longer
+    writes into the cases: it reports the counts and the fields that wait for a decision.
+    `Eval::Labeling.merge` and `Eval::Store.write_rows` are gone; `Eval::Labeling.statuses` and
+    `Eval::Store.stored_rows` replace them.
+  - **Selection.** `EVAL=<name>` (and `EVAL=all`) runs each eval's newest checkpoint;
+    `EVAL=<name>/<checkpoint>`, or `<name>/<timestamp>`, pins one. A pin that doesn't exist raises
+    `Eval::UnknownCheckpointError` (`AG-E229`). Reports, `status` and the suite summary name the
+    checkpoint.
+  - **Freezing.** `active_genie:eval:save` freezes the checkpoint: `BASE.json` records the checkpoint
+    and a SHA-256 of its `eval.rb`, `cases.jsonl` and `labels.jsonl`. `active_genie:eval:check` (and so
+    every run) fails, and `save` refuses, once a frozen checkpoint's files change, with
+    `Eval::FrozenCheckpointChangedError` (`AG-E227`). `save` lists the rows still waiting for labels
+    and saves anyway.
+  - **New task: `rake "active_genie:eval:checkpoint[name,slug]"`.** It copies the newest checkpoint's
+    `eval.rb`, `cases.jsonl`, `labels.jsonl` and `NOTICE.md` into a new draft. The slug is required
+    (`Eval::InvalidCheckpointSlugError`, `AG-E228`). While a checkpoint is a draft, `check` prints its
+    row-level diff against the one before it. `active_genie:eval:new[name]` writes
+    `<name>/<timestamp>_initial/` (an optional second argument sets the slug).
+  - **Cache reuse across checkpoints.** A run reuses the output of any other checkpoint of the same
+    eval (runs or baselines) for a case with the same input, provider, model and code hash, and copies
+    it into its own run. The code hash now counts `eval.rb` by its content instead of its path.
+  - **`keep_checkpoints:` in `evals/config.yml`** (3 by default): `check` warns when an eval has more,
+    and names the oldest folders to delete by hand. `evals/.gitignore` now ignores `*/*/runs/`.
+- **The gem's evals moved to checkpoints.** Each of the six is one draft checkpoint,
+  `evals/<name>/20261129000000_initial/`, with no baseline yet. The hh-rlhf import script and its raw
+  data moved from `evals/comparator/sources/hh_rlhf/` to the unshipped `tasks/eval_sources/hh_rlhf/`;
+  the checkpoint keeps the `NOTICE.md`. The stale root `eval/` entry is gone from `.gitignore`.
 - **Fix: `InvalidLogOutputError` was a `NameError`.** Its file was never loaded, so setting
   `config.log.output` to something that can't be called raised `NameError` instead.
 

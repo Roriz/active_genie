@@ -139,7 +139,7 @@ one is a hypothesis to test with a paired run, not a decided change.
   The pairs are easy to see through, which is good news for the method but means the set cannot
   yet show whether more viewpoints remove bias. Next: subtler pairs (a confident vs a hedged tone, a polished vs a plain layout) and a
   paired run with a single jury against the default three.
-- **Five drafted scorer cases wait for a decision** (`"status": "queued"` in `evals/scorer_by_jury_bench/datasets.jsonl`).
+- **Five drafted scorer cases wait for a decision** (computed as `queued` from the passes in `evals/scorer_by_jury_bench/20261129000000_initial/labels.jsonl`).
   `draft_bias_authority_03` should probably be excluded: its invented citations are a real
   defect, so the pair does not isolate authority bias.
 - **Some migrated scorer cases score claims, not work.** `engineering_code_quality`,
@@ -192,7 +192,7 @@ Need a paired run (nothing changed yet):
 
 Need data or a decision:
 
-- **Five queued scorer cases.** Recommendation, from the two blind passes in `gold.jsonl`:
+- **Five queued scorer cases.** Recommendation, from the two blind passes in `labels.jsonl`:
   - `draft_bias_authority_03`: exclude. Pass B scores the twin 52 against 85 because the citations
     are made up, so the pair doesn't isolate authority. Redraft it with correct attributions.
   - `draft_bias_verbosity_02`: both passes give a gap of 0, but score 78 and 55 against [35, 75].
