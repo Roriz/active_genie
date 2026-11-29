@@ -29,7 +29,7 @@ module ActiveGenie
         `cd #{@rails_app_path} && bin/rails "active_genie:eval:new[ticket_router]" && bin/rails active_genie:eval:check 2>&1`
       end
 
-      assert_path_exists "#{@rails_app_path}/evals/ticket_router/eval.rb"
+      assert_equal 1, Dir.glob("#{@rails_app_path}/evals/ticket_router/*_initial/eval.rb").size
       assert_path_exists "#{@rails_app_path}/evals/README.md"
       assert_match(/check passed/, output)
     end

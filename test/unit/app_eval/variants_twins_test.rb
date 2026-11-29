@@ -10,6 +10,7 @@ require_relative '../tasks/eval_install_helper'
 # config-level watch.
 class AppEvalVariantsTwinsTest < Minitest::Test
   Eval = ActiveGenie::Eval
+  CHECKPOINT = '20260101000000_initial'
 
   def setup
     @app = Dir.mktmpdir
@@ -80,15 +81,15 @@ class AppEvalVariantsTwinsTest < Minitest::Test
     write_eval('picker', "ActiveGenie::Eval.define('picker') { call { |i| i }\n grader :winner\n watch 'picker.rb' }\n",
                [row('one', 'a', status: 'draft'), row('two', 'b', status: 'draft')])
     label = ->(id, pass, winner) { { 'id' => id, 'pass' => pass, 'values' => { 'winner' => winner } } }
-    Eval::Store.write_jsonl(File.join(@app, 'evals', 'picker', 'gold.jsonl'),
+    Eval::Store.write_jsonl(File.join(@app, 'evals', 'picker', CHECKPOINT, 'labels.jsonl'),
                             [label.call('one', 'a', 'a'), label.call('one', 'b', 'a'),
                              label.call('two', 'a', 'b'), label.call('two', 'b', 'a')])
 
-    assert_equal [1, 1], Eval::Labeling.merge(Eval.fetch('picker')).values_at(:confirmed, :queued)
+    assert_equal([1, 1], %w[confirmed queued].map { |s| Eval::Labeling.statuses(Eval.fetch('picker')).count(s) })
 
-    Eval::Store.write_jsonl(File.join(@app, 'evals', 'picker', 'gold.jsonl'), [label.call('one', 'a', 'A')])
+    Eval::Store.write_jsonl(File.join(@app, 'evals', 'picker', CHECKPOINT, 'labels.jsonl'), [label.call('one', 'a', 'A')])
     assert_raises(Eval::InvalidWinnerLabelError, 'a broken label is not a silent disagreement') do
-      Eval::Labeling.merge(Eval.fetch('picker'))
+      Eval::Labeling.statuses(Eval.fetch('picker'))
     end
 
     band = Eval::Definition.new(name: 'b', dir: @app).tap { |d| d.grader = 'band' }
@@ -131,7 +132,7 @@ class AppEvalVariantsTwinsTest < Minitest::Test
     File.write(Eval.path('config.yml'), "watch:\n  - picker.rb\n")
     write_eval('picker', "ActiveGenie::Eval.define('picker') { call { |i| i } }\n", [])
 
-    assert_equal ['evals/picker/eval.rb', 'picker.rb'], Eval.fetch('picker').watched_files
+    assert_equal ["evals/picker/#{CHECKPOINT}/eval.rb", 'picker.rb'], Eval.fetch('picker').watched_files
   end
 
   class << self
@@ -151,10 +152,10 @@ class AppEvalVariantsTwinsTest < Minitest::Test
   end
 
   def write_eval(name, source, rows)
-    dir = File.join(@app, 'evals', name)
+    dir = File.join(@app, 'evals', name, CHECKPOINT)
     FileUtils.mkdir_p(dir)
     File.write(File.join(dir, 'eval.rb'), source)
-    Eval::Store.write_jsonl(File.join(dir, 'datasets.jsonl'), rows)
+    Eval::Store.write_jsonl(File.join(dir, 'cases.jsonl'), rows)
     Eval.reset!
     Eval.app_root = @app
   end

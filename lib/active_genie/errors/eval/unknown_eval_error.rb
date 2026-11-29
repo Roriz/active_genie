@@ -4,7 +4,7 @@ require_relative 'error'
 
 module ActiveGenie
   module Eval
-    # EVAL= (or ActiveGenie::Eval.fetch) names an eval that has no evals/<name>/eval.rb.
+    # EVAL= (or ActiveGenie::Eval.fetch) names an eval that has no evals/<name>/<checkpoint>/eval.rb.
     class UnknownEvalError < Error
       CODE = 'AG-E205'
       MESSAGE = 'There is no eval %<name>s in evals/ (evals: %<known>s).'

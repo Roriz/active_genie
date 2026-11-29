@@ -9,6 +9,7 @@ require_relative '../tasks/eval_install_helper'
 # report's confusion matrices after it, in text and markdown.
 class AppEvalReportTest < Minitest::Test
   Eval = ActiveGenie::Eval
+  CHECKPOINT = '20260101000000_initial'
   Row = Eval::Results::Row
   Grade = Eval::Graders::Grade
 
@@ -124,11 +125,11 @@ class AppEvalReportTest < Minitest::Test
   def test_overview_counts_false_tags_and_skips_tags_that_are_not_an_object
     define_router
     definition = Eval.fetch('router')
-    rows = Eval::Store.rows(definition)
+    rows = Eval::Store.stored_rows(definition)
     rows[0]['tags'] = { 'difficulty' => 'easy', 'vip' => false }
     rows[1]['tags'] = %w[billing hard]
     rows[2]['tags'] = { 'difficulty' => 'subtle', 'vip' => true }
-    Eval::Store.write_rows(definition, rows)
+    Eval::Store.write_jsonl(definition.path('cases.jsonl'), rows)
     text = Eval::Overview.new(system: Eval::System.new(definition:, provider: 'openai', model: 'm1')).report.to_text
 
     assert_match(/difficulty\s+easy 2 · subtle 1 · untagged 1/, text)
@@ -181,7 +182,7 @@ class AppEvalReportTest < Minitest::Test
   end
 
   def define_router(judge: false)
-    dir = File.join(@app, 'evals', 'router')
+    dir = File.join(@app, 'evals', 'router', CHECKPOINT)
     FileUtils.mkdir_p(dir)
     File.write(File.join(dir, 'eval.rb'), "ActiveGenie::Eval.define('router') { call { |i| i }\n watch 'router.rb' }\n")
     judged = judge ? { 'judge' => true, 'question' => 'What is asked?' } : {}
@@ -192,7 +193,7 @@ class AppEvalReportTest < Minitest::Test
     rows = [%w[a refund 1 dev easy], %w[b refund 2 dev easy], %w[c billing 3 dev subtle], %w[d refund 4 test easy]]
            .map { |id, intent, order, pool, diff| { 'id' => id, 'pool' => pool, 'tags' => { 'difficulty' => diff }, 'input' => {}, 'gold' => gold.call(intent, order) } }
     rows << { 'id' => 'e', 'pool' => 'test', 'status' => 'draft', 'input' => {}, 'gold' => gold.call('refund', '5') }
-    Eval::Store.write_jsonl(File.join(dir, 'datasets.jsonl'), rows)
+    Eval::Store.write_jsonl(File.join(dir, 'cases.jsonl'), rows)
     Eval.reset!
     Eval.app_root = @app
   end

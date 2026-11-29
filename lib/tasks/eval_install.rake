@@ -32,13 +32,24 @@ module ActiveGenieEvalInstall
     abort e.message
   end
 
-  # evals/<name>/eval.rb and a starting datasets.jsonl with example rows.
-  def new_eval(name)
+  # The eval's first checkpoint, evals/<name>/<timestamp>_<slug>/, with its eval.rb and a starting
+  # cases.jsonl of example rows. An eval that has checkpoints already keeps them: its newest one is
+  # left as it is (a new checkpoint is `active_genie:eval:checkpoint[name,slug]`).
+  def new_eval(name, slug = 'initial')
     raise eval_lib::InvalidEvalNameError, name unless name.match?(NAME)
 
+    dir = checkpoint_dir(name, slug)
     install unless File.exist?(eval_lib.path('config.yml'))
-    write(File.join(name, 'eval.rb'), eval_rb(name))
-    write(File.join(name, 'datasets.jsonl'), read('datasets.jsonl'))
+    write(File.join(dir, 'eval.rb'), eval_rb(name))
+    write(File.join(dir, 'cases.jsonl'), read('cases.jsonl'))
+  end
+
+  # <name>/ and the eval's newest checkpoint, else a new one named for now.
+  def checkpoint_dir(name, slug)
+    raise eval_lib::InvalidCheckpointSlugError.new(name, slug) unless slug.match?(NAME)
+
+    newest = eval_lib::Checkpoint.dirs(name).last
+    File.join(name, newest ? File.basename(newest) : "#{Time.now.utc.strftime('%Y%m%d%H%M%S')}_#{slug}")
   end
 
   def eval_rb(name)
@@ -69,10 +80,11 @@ namespace :active_genie do
       ActiveGenieEvalInstall.install
     end
 
-    desc 'Start a new eval: evals/<name>/eval.rb and a starting datasets.jsonl. Usage: active_genie:eval:new[name]'
-    task :new, [:name] do |_t, args|
+    desc 'Start a new eval: evals/<name>/<timestamp>_initial/ with eval.rb and a starting cases.jsonl. ' \
+         'Usage: active_genie:eval:new[name]'
+    task :new, %i[name slug] do |_t, args|
       name = args[:name] || ENV.fetch('EVAL') { abort 'Usage: rake "active_genie:eval:new[ticket_router]"' }
-      ActiveGenieEvalInstall.guard { ActiveGenieEvalInstall.new_eval(name) }
+      ActiveGenieEvalInstall.guard { ActiveGenieEvalInstall.new_eval(name, args[:slug] || 'initial') }
     end
   end
 end
