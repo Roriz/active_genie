@@ -6,7 +6,8 @@ module ActiveGenie
     # checkpoint (or the one EVAL= pins) its eval.rb and the integrity of its cases.jsonl and
     # labels.jsonl. A typo in a gold would not fail loudly at run time: it would silently grade wrong.
     # A frozen checkpoint (one with a baseline) whose files changed fails; a draft one prints what it
-    # changed since the checkpoint before it.
+    # changed since the checkpoint before it. Cases without a gold, and labels that disagree, are
+    # warnings: they never stop a run.
     class Check
       ISO_DATE = /\A\d{4}-\d{2}-\d{2}\z/
       ID = /\A[a-z0-9_]+\z/
@@ -24,7 +25,7 @@ module ActiveGenie
         check_config
         Eval.load!
         definitions = only && only != 'all' ? [Eval.fetch(only)] : Eval.definitions.values
-        @warnings << 'no evals yet: create one with `rake "active_genie:eval:new[name]"`' if definitions.empty?
+        @warnings << 'no evals yet: create one with `rake active_genie:eval:new EVAL=name`' if definitions.empty?
         definitions.each do |definition|
           check_checkpoints(definition)
           check_eval(definition)
@@ -50,6 +51,7 @@ module ActiveGenie
 
       private
 
+      # Every key is optional: without `dev:` a run uses the app's own ActiveGenie config.
       def check_config
         config = Eval.config
         %w[concurrency keep_checkpoints].each do |key|
@@ -58,13 +60,11 @@ module ActiveGenie
 
           @errors << "evals/config.yml: #{key} must be a positive integer, not #{value.inspect}"
         end
-        return if config['dev']
-
-        @warnings << 'evals/config.yml has no dev: { provider, model }; runs use your app\'s own defaults'
       end
 
       # Every checkpoint of the eval: named <timestamp>_<slug>, unchanged since its baseline froze it, and
       # no more of them than keep_checkpoints. A draft checkpoint shows its diff against the one before.
+      # Only files are read: an older checkpoint's eval.rb is never loaded.
       def check_checkpoints(definition)
         name = definition.name
         dirs = Checkpoint.dirs(name)
@@ -88,16 +88,19 @@ module ActiveGenie
         @notes.concat(Checkpoint.diff(definition.dir))
       end
 
-      # Rubric rows and `judge: true` fields need the judge; without one a paid run grades nothing.
-      def check_judge(definition)
-        return if definition.custom_grader?
-
+      # Rubric golds and `judge: true` fields need the judge; without one a paid run grades nothing.
+      def check_judge(definition, rows)
         judge = Eval.config['judge']
-        return if judge.is_a?(Hash) && judge['provider'] && judge['model']
+        missing = %w[provider model].reject { |key| judge.is_a?(Hash) && judge[key] }
+        return if missing.empty?
 
-        return unless Store.stored_rows(definition).any? { |row| Judge.asks?(definition, row['gold']) }
+        needs = rows.select { |row| Judge.asks?(definition, row['gold']) }.map { |row| row['id'] }
+        return if needs.empty?
 
-        @errors << "#{definition.name}: grades with the judge, but evals/config.yml has no judge: { provider, model }"
+        @errors << JudgeConfigMissingError.new("judge: { #{missing.join(', ')} }",
+                                               "#{definition.name}/#{needs.first} (a rubric gold or a " \
+                                               "`judge: true` field#{", and #{needs.size - 1} more" if needs.size > 1})")
+                                          .message
       end
 
       def check_eval(definition)
@@ -106,49 +109,79 @@ module ActiveGenie
         if definition.subject && definition.variants.any?
           @warnings << "#{name}: eval.rb has both a `call` block and variants; only the variants run"
         end
-        unless definition.custom_grader? || Definition::GRADERS.include?(definition.grader)
-          @errors << "#{name}: grader must be one of #{Definition::GRADERS.join(', ')} or a block, not #{definition.grader.inspect}"
+        grader = definition.grader
+        unless grader.nil? || definition.custom_grader? || Definition::GRADERS.include?(grader)
+          @errors << UnknownGraderError.new(name, grader).message.lines.first.chomp
         end
         definition.watch.each do |glob|
           @warnings << "#{name}: watch #{glob.inspect} matches no file" if Dir.glob(File.join(Eval.app_root, glob)).empty?
         end
         check_rows(definition)
-        check_judge(definition)
       end
 
       def check_rows(definition)
         name = definition.name
-        rows = Store.stored_rows(definition)
-        @warnings << "#{name}: no cases yet in evals/#{definition.ref}/cases.jsonl" if rows.empty?
-        ids = rows.map { |r| r['id'] }
+        stored = Store.stored_rows(definition)
+        @warnings << "#{name}: no cases yet in evals/#{definition.ref}/cases.jsonl" if stored.empty?
+        ids = stored.map { |r| r['id'] }
         ids.tally.each { |id, n| @errors << "#{name}/#{id}: id appears #{n} times in cases.jsonl" if n > 1 }
-        rows.each { |row| check_row(definition, row, "#{name}/#{row['id']}") }
-        check_labels(definition, ids)
+        stored.each { |row| check_row(row, "#{name}/#{row['id']}") }
+        result = check_labels(definition, ids)
+        return unless result
+
+        graded = result.rows.select { |row| row['gold'].is_a?(Hash) }
+        check_shapes(definition, graded)
+        graded.each { |row| check_gold(definition, row, "#{name}/#{row['id']}") }
+        check_judge(definition, graded)
+        label_warnings(definition, result)
       end
 
-      def check_row(definition, row, where)
+      # What a row says as written. Only `id` and `input` are required.
+      def check_row(row, where)
         @errors << "#{where}: id must be snake_case" unless row['id'].to_s.match?(ID)
-        @errors << "#{where}: pool must be dev or test" unless %w[dev test].include?(row['pool'])
+        @errors << "#{where}: pool must be dev or test (or absent)" unless [nil, 'dev', 'test'].include?(row['pool'])
         unless row['status'].nil? || Store::STORED.include?(row['status'])
-          @errors << "#{where}: status must be one of #{Store::STORED.join(', ')} (or absent); " \
+          @errors << "#{where}: status must be #{Store::STORED.join(' or ')} (or absent); " \
                      "#{(Store::COMPUTED - Store::STORED).join(', ')} are computed from labels.jsonl"
         end
         if row.key?('on_disagreement') && row['on_disagreement'] != 'drop'
           @errors << "#{where}: on_disagreement takes only \"drop\""
         end
         @errors << "#{where}: needs an input" unless row.key?('input')
-        return @errors << "#{where}: needs a gold" unless row['gold'].is_a?(Hash)
+        @errors << "#{where}: gold must be an object" unless row['gold'].nil? || row['gold'].is_a?(Hash)
+      end
 
+      # Every gold of an eval (written, or made from pass a) has one shape, the one that picks the
+      # grader, and it is the grader eval.rb names, when it names one.
+      def check_shapes(definition, rows)
+        return if definition.custom_grader?
+
+        by_shape = rows.group_by { |row| Graders.shape(row['gold']) }.transform_values { |rs| rs.map { |r| r['id'] } }
+        unknown = by_shape.delete(nil)
+        if unknown
+          where = "#{definition.name}/#{unknown.first(5).join(', ')}#{', ...' if unknown.size > 5}"
+          gold = rows.find { |row| row['id'] == unknown.first }['gold']
+          @errors << UnknownGoldShapeError.new(where, gold).message
+        end
+        named = definition.grader
+        return unless by_shape.size > 1 || (named && by_shape.any? && by_shape.keys != [named])
+
+        shapes = named ? { "grader :#{named} in eval.rb" => [] }.merge(by_shape) : by_shape
+        @errors << MixedGoldShapesError.new(definition.name, shapes.transform_keys(&:to_s)).message
+      end
+
+      def check_gold(definition, row, where)
         twin = twin_problem(definition, row)
         @errors << "#{where}: #{twin}" if twin
         return if definition.custom_grader?
 
-        problem = case definition.grader
-                  when 'fields' then fields_problem(row['gold'])
-                  when 'band' then band_problem(row['gold'])
-                  when 'list' then list_problem(row['gold'])
-                  when 'rubric' then rubric_problem(row['gold'])
-                  when 'winner' then winner_problem(row['gold'])
+        gold = row['gold']
+        problem = case Graders.shape(gold)
+                  when 'fields' then fields_problem(gold)
+                  when 'band' then band_problem(gold)
+                  when 'list' then list_problem(gold)
+                  when 'rubric' then rubric_problem(gold)
+                  when 'winner' then winner_problem(gold)
                   end
         @errors << "#{where}: #{problem}" if problem
       end
@@ -167,7 +200,9 @@ module ActiveGenie
         return 'twin must change the input' if row['input'].merge(twin) == row['input']
         return unless gap
 
-        return 'max_gap only applies to band and rubric graders' unless %w[band rubric].include?(definition.grader)
+        unless %w[band rubric].include?(Graders.kind(definition, row['gold']))
+          return 'max_gap only applies to band and rubric golds'
+        end
 
         'max_gap must be a number >= 0' unless row['gold']['max_gap'].is_a?(Numeric) && row['gold']['max_gap'] >= 0
       end
@@ -182,10 +217,44 @@ module ActiveGenie
         Store.labels(definition).each do |label|
           @errors << "#{where}: #{label['id']} is not a row of cases.jsonl" unless ids.include?(label['id'])
           @errors << "#{where}/#{label['id']}: pass must be a or b" unless %w[a b].include?(label['pass'])
+          next if label['error'] || label['values'].is_a?(Hash)
+
+          @errors << "#{where}/#{label['id']}: values must be an object, like {\"intent\": \"refund\"}"
         end
         Labeling.statuses(definition)
       rescue Error => e
         @errors << "#{where}: #{e.message.lines.first.chomp}"
+        nil
+      end
+
+      # Never errors: a case without a gold runs (it doesn't count), and a disagreement runs on the
+      # first label.
+      def label_warnings(definition, result)
+        name = definition.name
+        ids = ->(status) { result.rows.select { |r| r['status'] == status }.map { |r| r['id'] } }
+        if (no_gold = ids.call('no_gold')).any?
+          @warnings << "#{name}: #{no_gold.size} case(s) have no gold yet (#{brief(no_gold)}). They run but don't " \
+                       'count, and eval:save waits for them. Label them with two agents (evals/LABELING.md), or ' \
+                       "accept outputs: rake active_genie:eval:accept EVAL=#{name}"
+        end
+        if (one = ids.call('one_label')).any?
+          @warnings << "#{name}: #{one.size} case(s) have only pass a (#{brief(one)}): a second agent labels them " \
+                       "as pass b (evals/LABELING.md, rake active_genie:eval:blind EVAL=#{name})"
+        end
+        disagreed = ids.call('disagreed')
+        return if disagreed.empty?
+
+        @warnings << "#{name}: the labels disagree on #{disagreed.size} case(s). They run on the first label " \
+                     '(the written gold, else pass a). Settling them is optional: fix the gold in cases.jsonl if ' \
+                     'needed and set "status": "decided" (or "excluded")'
+        result.disagreements.select { |open| disagreed.include?(open['id']) }.each do |open|
+          values = open['values'].map { |pass, value| "#{pass} #{JSON.generate(value)}" }.join(' | ')
+          @warnings << "#{name}/#{open['id']}: #{open['field']}: gold #{JSON.generate(open['gold'])} | #{values}"
+        end
+      end
+
+      def brief(ids)
+        ids.first(5).join(', ') + (ids.size > 5 ? ", and #{ids.size - 5} more" : '')
       end
 
       def fields_problem(gold)

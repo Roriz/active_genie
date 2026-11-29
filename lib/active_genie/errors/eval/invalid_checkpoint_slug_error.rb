@@ -4,14 +4,14 @@ require_relative 'error'
 
 module ActiveGenie
   module Eval
-    # `rake "active_genie:eval:checkpoint[name,slug]"` was given no slug, or one that isn't snake_case.
+    # `rake active_genie:eval:checkpoint EVAL=name SLUG=slug` was given no slug, or one that isn't snake_case.
     class InvalidCheckpointSlugError < Error
       CODE = 'AG-E228'
       MESSAGE = 'A new checkpoint of %<eval>s needs a snake_case slug that says what changes, given %<slug>s.'
       FIX = <<~FIX
         Name the change, in lowercase letters, digits and underscores, starting with a letter:
 
-          rake "active_genie:eval:checkpoint[%<eval>s,%<suggestion>s]"
+          rake active_genie:eval:checkpoint EVAL=%<eval>s SLUG=%<suggestion>s
 
         The checkpoint folder is evals/%<eval>s/<timestamp>_<slug>/.
       FIX

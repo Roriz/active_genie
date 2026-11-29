@@ -1,17 +1,18 @@
 # ActiveGenie's own evals
 
 These are the gem's evals. They're built the way any app builds its evals, with the engine the gem
-ships (`ActiveGenie::Eval`). Every change to `lib/` is measured against a frozen baseline of `main`.
+ships (`ActiveGenie::Eval`). Every change to `lib/` is measured against a frozen baseline.
 
 **The method is in [the app guide](../lib/tasks/templates/eval/README.md)**: running an eval,
 reading the report, checkpoints, the good practices, writing an eval, the row format, the graders and
-labeling. `rake active_genie:eval:install` writes that same guide into an app's `evals/`. This page
-covers only what is specific to the gem.
+labeling. `rake active_genie:eval:new` writes that same guide into an app's `evals/`, next to
+[LABELING.md](../lib/tasks/templates/eval/LABELING.md), the instructions a labeling agent follows.
+This page covers only what is specific to the gem.
 
 The Ranker is out of scope. Its live tests stay in `test/e2e/ranker`.
 
 ```shell
-bundle exec rake active_genie:eval:check                          # free: the checkpoints, cases and labels
+bundle exec rake active_genie:eval:check                          # free: each eval, then the checks
 bundle exec rake active_genie:eval EVAL=all                       # the dev pools of all evals, then a summary
 bundle exec rake active_genie:eval EVAL=comparator MODE=full      # one eval, every case
 ```
@@ -19,7 +20,7 @@ bundle exec rake active_genie:eval EVAL=comparator MODE=full      # one eval, ev
 Each eval is one checkpoint so far, `evals/<name>/20261129000000_initial/`, a draft with no baseline
 yet. Its `eval.rb`, `cases.jsonl` and `labels.jsonl` freeze once the first baseline is saved; after
 that, a change to the cases or to `eval.rb` goes in a new checkpoint
-(`rake "active_genie:eval:checkpoint[name,slug]"`).
+(`rake active_genie:eval:checkpoint EVAL=name SLUG=what_changes`).
 
 ## What an eval measures
 
@@ -30,7 +31,7 @@ passes. A prompt is one part of the harness: change it, then measure what the me
 
 ## The evals
 
-| Eval | Method | Grader | Cases (dev + test) |
+| Eval | Method | Grader (from the gold's shape) | Cases (dev + test) |
 |---|---|---|---|
 | `extractor` | `Extractor.data` and `with_explanation`, as two variants | `fields` | 14 + 60 |
 | `extractor_with_litote` | `Extractor.with_litote` | `fields` | 6 + 30 |
@@ -46,7 +47,8 @@ comparator count once per variant), so an eval with many cases doesn't drown out
 - Its `watch:` covers the modules the evals measure, not the eval engine. Changing the engine doesn't
   start fresh, paid runs.
 - Evals run locally; no CI workflow calls a provider. The four release models run one at a time, with
-  `PROVIDER=` and `MODEL=` and that provider's API key set. Add `REPEAT=3` to measure the noise floor:
+  `PROVIDER=` and `MODEL=` and that provider's API key set. `eval:save` runs the three full runs a
+  baseline needs by itself:
 
   ```shell
   PROVIDER=openai    MODEL=gpt-6.1-luna          bundle exec rake active_genie:eval EVAL=all MODE=full
@@ -64,12 +66,13 @@ change or care about their own licenses; the project should stay as free and ope
 data with no stated license, non-commercial (NC) terms, or share-alike/copyleft terms that would
 reach users is still out. Credit the source: keep a `NOTICE.md` in each checkpoint that uses the
 data, as [hh-rlhf's](comparator/20261129000000_initial/NOTICE.md) does. The raw files and the
-scripts that turn them into draft rows live in the gem's unshipped
+scripts that turn them into rows live in the gem's unshipped
 [`tasks/eval_sources/`](../tasks/eval_sources/), with a `NOTICE.md` next to the data.
 
-When no openly licensed source fits, the cases are written here instead. They're drafted
-(`"status": "draft"`), labeled by two blind passes in `labels.jsonl` (each draft's status is computed
-from them), and checked with `rake active_genie:eval:label EVAL=<name>`. The extractor evals started from CUAD
+When no openly licensed source fits, the cases are written here instead, with a gold, and labeled by
+two blind agent passes in `labels.jsonl`, as [LABELING.md](../lib/tasks/templates/eval/LABELING.md)
+says. Each case's status is computed from them, and `rake active_genie:eval:check EVAL=<name>` lists
+the cases whose labels disagree with the gold. Those still run, on the written gold. The extractor evals started from CUAD
 (CC BY 4.0) and CondaQA (Apache-2.0), and both were replaced with drafted cases under an earlier
 MIT-only rule. Both are allowed again (see
 [NEXT_FOCUS.md](NEXT_FOCUS.md#data-for-the-next-phases-license-check-2026-11-17)).
@@ -77,31 +80,31 @@ MIT-only rule. Both are allowed again (see
 - **comparator**: the test cases come from [hh-rlhf](comparator/20261129000000_initial/NOTICE.md) (MIT).
   Each one is a conversation, two possible next replies, and a crowdworker's pick of the more helpful
   one. Those picks are noisy, so [`tasks/eval_sources/hh_rlhf/build.rb`](../tasks/eval_sources/hh_rlhf/build.rb)
-  adds them to the newest comparator checkpoint as drafts with
-  `"on_disagreement": "drop"`. A case is kept only when both blind passes pick the same reply as the
-  crowdworker. Pass B sees the replies in the opposite order to pass A, so a labeler's position bias
+  adds them to the newest comparator checkpoint with `"on_disagreement": "drop"`. A case counts only
+  when both blind passes pick the same reply as the crowdworker, and is dropped when one doesn't. Pass B sees the replies in the opposite order to pass A, so a labeler's position bias
   can't keep a case. Where one pass agreed and the other called it a tie, the pair was adjudicated
-  by hand (`decided` or `excluded`, with the reason in `why`). Half the drafts have the picked reply as the longer one and half as the shorter
+  by hand (`decided` or `excluded`, with the reason in `why`). Half the cases have the picked reply as the longer one and half as the shorter
   one (`tags.length`), so preferring length doesn't pay. Both variants run every case, so `by_debate`
   and `by_fight` are compared head to head on the same cases.
 - **scorer_by_jury_bench**: no source with multi-rater scores is used yet (the openly licensed
-  candidates in NEXT_FOCUS.md are still to check), so the test cases are drafted. There are 12
+  candidates in NEXT_FOCUS.md are still to check), so the test cases are written here. There are 12
   calibration cases, including texts whose polish and quality disagree. There are also 18 bias
   pairs as twin rows, three for each of six biases: verbosity, authority, bandwagon, injection,
   identity and distraction. Both texts of a pair share their juries (`context.shared` in `eval.rb`),
-  so the gap comes from the change alone. 25 of the 30 passed labeling; five wait in the queue. The
+  so the gap comes from the change alone. The labels agree with 25 of the 30; on the other five they
+  disagree, so those run on their written gold and `check` lists them. The
   test cases leave `juries` out, so the scorer picks its own with `Lister.with_juries`: that is how
   `lister_with_juries` is judged, by its effect on the scorer.
 - **lister_with_feud**: no source with real crowd answer counts is used yet either (ProtoQA is a
-  candidate, see NEXT_FOCUS.md), so the test cases are drafted Family Feud questions whose top
+  candidate, see NEXT_FOCUS.md), so the test cases are Family Feud questions written here, whose top
   answers are near-certain common knowledge. Each gold asks for one of the crowd's top answers in the first two items (`top_k_any`), and at least three groups
   of the usual answers (`min_groups`). 18 of the 30 also forbid a few correct but unusual answers
   (`no_item`), which catches listing like an expert instead of like the crowd.
-- **lister_with_juries**: 15 drafted test cases, each a text and criteria from a different domain.
+- **lister_with_juries**: 15 test cases written here, each a text and criteria from a different domain.
   Each gold asks for the experts the criteria need (`any_item`), forbids experts the text invites
   but the criteria don't need (`no_item`, such as a food critic for allergen labelling), and asks
   for exactly three juries (`min_items` and `max_items` of 3), the count the prompt asks for. All
-  15 passed labeling. The quality of the juries is still judged through the scorer.
+  15 agree with their labels. The quality of the juries is still judged through the scorer.
 
 ## Tests
 

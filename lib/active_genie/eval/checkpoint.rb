@@ -8,7 +8,7 @@ module ActiveGenie
     # A checkpoint is a draft, free to edit, until `active_genie:eval:save` saves a baseline in it. That
     # freezes it: BASE.json records a hash of each of FROZEN, and `check` fails once one no longer
     # matches, so a baseline is always compared on the cases it was run on. To change a frozen eval,
-    # `active_genie:eval:checkpoint[name,slug]` copies the newest checkpoint into a new draft.
+    # `active_genie:eval:checkpoint EVAL=name SLUG=slug` copies the newest checkpoint into a new draft.
     module Checkpoint
       PATTERN = /\A\d{14}_[a-z][a-z0-9_]*\z/
       FROZEN = %w[eval.rb cases.jsonl labels.jsonl].freeze

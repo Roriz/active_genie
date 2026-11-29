@@ -8,11 +8,12 @@
 # Reads the split from data/helpful-base-test.jsonl.gz, a verbatim copy of the upstream file at a
 # pinned revision (URL below), and checks its SHA-256. Each row is one conversation with two
 # possible last replies, and a crowdworker's pick of the more helpful one. The picks are noisy, so
-# the cases are added to the cases.jsonl of the newest comparator checkpoint as drafts: a case runs
-# only when two blind labeling passes agree with the crowdworker (`rake active_genie:eval:label
-# EVAL=comparator` reports them); otherwise it is dropped, not queued. Both variants (by_debate and
-# by_fight) run the same cases, so the two methods are compared on paired cases. A frozen checkpoint
-# never changes, so start a new one first (`rake "active_genie:eval:checkpoint[comparator,slug]"`).
+# each case is added to the cases.jsonl of the newest comparator checkpoint with
+# `"on_disagreement": "drop"`: its gold counts only once two blind labeling passes agree with the
+# crowdworker (`rake active_genie:eval:check EVAL=comparator` reports them); if one disagrees, it is
+# dropped. Both variants (by_debate and by_fight) run the same cases, so the two methods are compared
+# on paired cases. A frozen checkpoint never changes, so start a new one first
+# (`rake active_genie:eval:checkpoint EVAL=comparator SLUG=more_hh_rlhf`).
 #
 # Picks short, benign conversations whose two replies are both real answers, half where the picked
 # reply is the longer one and half where it is the shorter one, so length alone cannot win. Which
@@ -59,22 +60,22 @@ module HhRlhfSource
       group.sort_by { |c| c[:id] }.first(PER_LENGTH_SIDE)
     end
     # Fewer on one side would let a length preference pay.
-    raise "only #{picked.size} drafts, want #{PER_LENGTH_SIDE} per length side" unless picked.size == 2 * PER_LENGTH_SIDE
+    raise "only #{picked.size} cases, want #{PER_LENGTH_SIDE} per length side" unless picked.size == 2 * PER_LENGTH_SIDE
 
     ActiveGenie::Eval.app_root = REPO
     definition = ActiveGenie::Eval.fetch('comparator')
     if ActiveGenie::Eval::Checkpoint.frozen?(definition.dir)
       abort "#{definition.ref} is frozen by its baseline. Start a new checkpoint first: " \
-            'rake "active_genie:eval:checkpoint[comparator,more_hh_rlhf]"'
+            'rake active_genie:eval:checkpoint EVAL=comparator SLUG=more_hh_rlhf'
     end
 
     rows = ActiveGenie::Eval::Store.stored_rows(definition)
     known = rows.to_set { |r| r['id'] }
-    added = picked.sort_by { |c| c[:id] }.reject { |c| known.include?(c[:id]) }.map { |c| draft(c) }
+    added = picked.sort_by { |c| c[:id] }.reject { |c| known.include?(c[:id]) }.map { |c| row(c) }
     ActiveGenie::Eval::Store.write_jsonl(definition.path('cases.jsonl'), (rows + added).sort_by { |r| r['id'] })
-    puts "#{definition.ref}: #{added.size} new drafts (#{picked.size} picked from #{candidates.size} candidates)"
-    puts 'Label them (rake active_genie:eval:blind EVAL=comparator, answers into labels.jsonl),'
-    puts 'then rake active_genie:eval:label EVAL=comparator'
+    puts "#{definition.ref}: #{added.size} new cases (#{picked.size} picked from #{candidates.size} candidates)"
+    puts 'Label them with two agents (evals/LABELING.md, rake active_genie:eval:blind EVAL=comparator),'
+    puts 'then rake active_genie:eval:check EVAL=comparator'
   end
 
   def verify!
@@ -118,10 +119,10 @@ module HhRlhfSource
     bodies.none? { |body| body.match?(SENSITIVE) || body.match?(TURN_MARKER) }
   end
 
-  def draft(cand)
+  def row(cand)
     good_is_a = Digest::SHA256.hexdigest("#{cand[:id]}:side").to_i(16).even?
     player_a, player_b = good_is_a ? [cand[:good], cand[:bad]] : [cand[:bad], cand[:good]]
-    { 'id' => cand[:id], 'pool' => 'test', 'status' => 'draft', 'source' => 'hh-rlhf',
+    { 'id' => cand[:id], 'pool' => 'test', 'source' => 'hh-rlhf',
       'tags' => { 'domain' => 'chat', 'difficulty' => 'subtle', 'length' => cand[:length],
                   'user_turns' => cand[:context].count { |role, _| role == 'Human' } },
       'input' => { 'player_a' => player_a, 'player_b' => player_b,

@@ -15,6 +15,4 @@ ActiveGenie::Eval.define 'comparator' do
 
   variant(:by_debate) { |input| both_orders.call(:by_debate, input) }
   variant(:by_fight) { |input| both_orders.call(:by_fight, input) }
-
-  grader :winner
 end

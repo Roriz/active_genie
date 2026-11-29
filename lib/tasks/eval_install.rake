@@ -3,8 +3,8 @@
 require 'erb'
 require 'fileutils'
 
-# Writes the starting files of evals/ into the app, from templates/eval/. It never overwrites a file
-# that exists: once written, they are the app's to edit.
+# Writes a new eval into the app, from templates/eval/, with the files every eval shares when they are
+# missing. It never overwrites a file that exists: once written, they are the app's to edit.
 module ActiveGenieEvalInstall
   TEMPLATES = File.join(__dir__, 'templates', 'eval')
   NAME = /\A[a-z][a-z0-9_]*\z/
@@ -18,12 +18,10 @@ module ActiveGenieEvalInstall
     ActiveGenie::Eval
   end
 
-  # evals/config.yml, evals/README.md and evals/.gitignore.
-  def install
-    write('config.yml', read('config.yml'))
-    write('README.md', read('README.md'))
-    write('.gitignore', read('gitignore'))
-  end
+  # The files every eval shares: evals/config.yml (all of it optional), the guide for people, the one
+  # for labeling agents, and evals/.gitignore.
+  SHARED = { 'config.yml' => 'config.yml', 'README.md' => 'README.md', 'LABELING.md' => 'LABELING.md',
+             '.gitignore' => 'gitignore' }.freeze
 
   # A gem error, such as a bad eval name, prints its message without a backtrace, as eval.rake's do.
   def guard
@@ -33,13 +31,14 @@ module ActiveGenieEvalInstall
   end
 
   # The eval's first checkpoint, evals/<name>/<timestamp>_<slug>/, with its eval.rb and a starting
-  # cases.jsonl of example rows. An eval that has checkpoints already keeps them: its newest one is
-  # left as it is (a new checkpoint is `active_genie:eval:checkpoint[name,slug]`).
+  # cases.jsonl of example inputs, and the shared files that are missing. An eval that has checkpoints
+  # already keeps them: its newest one is left as it is (a new checkpoint is
+  # `active_genie:eval:checkpoint EVAL=name SLUG=slug`).
   def new_eval(name, slug = 'initial')
     raise eval_lib::InvalidEvalNameError, name unless name.match?(NAME)
 
     dir = checkpoint_dir(name, slug)
-    install unless File.exist?(eval_lib.path('config.yml'))
+    SHARED.each { |file, template| write(file, read(template)) unless File.exist?(eval_lib.path(file)) }
     write(File.join(dir, 'eval.rb'), eval_rb(name))
     write(File.join(dir, 'cases.jsonl'), read('cases.jsonl'))
   end
@@ -75,16 +74,13 @@ end
 
 namespace :active_genie do
   namespace :eval do
-    desc 'Write evals/config.yml, evals/README.md and evals/.gitignore (never overwrites)'
-    task :install do
-      ActiveGenieEvalInstall.install
-    end
-
-    desc 'Start a new eval: evals/<name>/<timestamp>_initial/ with eval.rb and a starting cases.jsonl. ' \
-         'Usage: active_genie:eval:new[name]'
+    desc 'Free: start a new eval, evals/<name>/<timestamp>_initial/ with eval.rb and cases.jsonl, and write ' \
+         'evals/config.yml, README.md, LABELING.md and .gitignore when missing. EVAL=<name>'
     task :new, %i[name slug] do |_t, args|
-      name = args[:name] || ENV.fetch('EVAL') { abort 'Usage: rake "active_genie:eval:new[ticket_router]"' }
-      ActiveGenieEvalInstall.guard { ActiveGenieEvalInstall.new_eval(name, args[:slug] || 'initial') }
+      name = args[:name] || ENV.fetch('EVAL') { abort 'Usage: rake active_genie:eval:new EVAL=ticket_router' }
+      ActiveGenieEvalInstall.guard do
+        ActiveGenieEvalInstall.new_eval(name, args[:slug] || ENV.fetch('SLUG', 'initial'))
+      end
     end
   end
 end

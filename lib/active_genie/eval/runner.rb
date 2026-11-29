@@ -100,7 +100,7 @@ module ActiveGenie
         Judge.online = true
         failures = items.filter_map do |item|
           record = item.cached_record(record_path(item))
-          Graders.grade(system.definition, item.gold, record) if record
+          Graders.grade(system.definition, item.gold, record) if record && item.gold
           nil
         rescue StandardError => e
           "#{item.key}: #{e.class}: #{e.message.lines.first&.strip}"

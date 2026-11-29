@@ -4,18 +4,23 @@ require_relative 'error'
 
 module ActiveGenie
   module Eval
-    # A case that is graded has no gold to grade it against.
+    # `eval:save` was asked for a baseline while some cases that run have no gold yet.
     class MissingGoldError < Error
       CODE = 'AG-E214'
-      MESSAGE = 'The case %<eval>s/%<id>s has no gold, so it cannot be graded.'
+      MESSAGE = 'Not saved: %<count>s case(s) of %<eval>s have no gold yet: %<ids>s.'
       FIX = <<~FIX
-        Add a "gold" to that row in evals/%<eval>s/cases.jsonl, or label it with
-        `rake active_genie:eval:blind EVAL=%<eval>s` and `rake active_genie:eval:label EVAL=%<eval>s`.
-        `rake active_genie:eval:check EVAL=%<eval>s` lists every row without one.
+        A baseline only counts cases with a gold. Give each one a gold, then save again:
+
+        - ask two coding agents to label them, following evals/LABELING.md
+          (`rake active_genie:eval:blind EVAL=%<eval>s` prints what they label), or
+        - read the outputs and accept the right ones: `rake active_genie:eval:accept EVAL=%<eval>s`, or
+        - set "status": "excluded" on a row in cases.jsonl to leave it out.
       FIX
 
-      def initialize(eval_name, id)
-        super(eval: eval_name, id:)
+      def initialize(eval_name, ids)
+        ids = Array(ids)
+        shown = ids.first(10).join(', ') + (ids.size > 10 ? ", and #{ids.size - 10} more" : '')
+        super(eval: eval_name, count: ids.size, ids: shown)
       end
     end
   end

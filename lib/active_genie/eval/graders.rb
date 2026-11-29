@@ -10,7 +10,8 @@ module ActiveGenie
     #   rubric  {"rubric": "Polite, answers the question asked, ...", "band": [70, 100]}
     #   winner  {"winner": "a"}                              "a", "b" or "either"; both orders must agree
     #
-    # or the eval's own block. A twin row (see Selection::Item#twin) passes when both its outputs pass;
+    # The grader comes from the gold's shape (its key: fields, band, checks, rubric or winner), unless
+    # eval.rb names one or passes its own block. A twin row (see Selection::Item#twin) passes when both its outputs pass;
     # a band or rubric gold may also limit how far apart the two scores are (`max_gap`). A gold with
     # `require_reasoning: true` fails an output that came back without its reasoning.
     module Graders
@@ -25,7 +26,21 @@ module ActiveGenie
         end
       end
 
+      # A gold's key -> its grader. A rubric gold has a band too, so `rubric` is looked for first.
+      SHAPES = { 'rubric' => 'rubric', 'fields' => 'fields', 'checks' => 'list', 'winner' => 'winner',
+                 'band' => 'band' }.freeze
+
       module_function
+
+      # The grader a gold's shape asks for, or nil when it has none of the keys.
+      def shape(gold)
+        gold.is_a?(Hash) ? SHAPES.find { |key, _| gold.key?(key) }&.last : nil
+      end
+
+      # The grader eval.rb names, else the one the gold's shape asks for.
+      def kind(definition, gold)
+        definition.grader || shape(gold)
+      end
 
       def grade(definition, gold, record)
         return Grade.new(pass: false, detail: { 'outcome' => 'missing' }) if record.nil?
@@ -41,12 +56,13 @@ module ActiveGenie
         output = record.dig(key, 'data')
         return custom(definition, output, gold, record) if definition.custom_grader?
 
-        case definition.grader
+        case kind(definition, gold)
         when 'fields' then Fields.grade(gold, output)
         when 'band' then Band.grade(gold, output)
         when 'list' then List.grade(gold, output)
         when 'rubric' then Rubric.grade(gold, output)
         when 'winner' then Winner.grade(gold, output)
+        when nil then raise UnknownGoldShapeError.new(definition.ref, gold)
         else raise UnknownGraderError.new(definition.ref, definition.grader)
         end
       end

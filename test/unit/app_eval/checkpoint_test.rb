@@ -33,7 +33,7 @@ class AppEvalCheckpointTest < Minitest::Test
     @app = Dir.mktmpdir
     Eval.reset!
     Eval.app_root = @app
-    capture_io { EvalInstallTasks.invoke('install') }
+    EvalInstallTasks.config!
     File.write(Eval.path('config.yml'), "concurrency: 1\n") # no dev model: runs call no provider
     File.write(File.join(@app, 'router.rb'), 'v1')
     self.class.calls = 0
@@ -87,23 +87,56 @@ class AppEvalCheckpointTest < Minitest::Test
 
     refute_predicate check, :ok?
     assert_match(%r{router/#{FIRST} is frozen by its baseline, but cases.jsonl changed}, check.report)
-    assert_includes check.report, 'rake "active_genie:eval:checkpoint[router,what_changes]"'
+    assert_includes check.report, 'rake active_genie:eval:checkpoint EVAL=router SLUG=what_changes'
     assert_raises(Eval::FrozenCheckpointChangedError) { Eval::Baseline.save!(system, items, saved_by: 'test', force: true) }
   end
 
-  def test_save_warns_about_rows_still_waiting_for_labels_and_saves_anyway
-    write_checkpoint(FIRST, rows + [row('drafted', 'refund please', 'refund').merge('status' => 'draft')])
+  # The call block is the fake model here: YES=1 only answers the question, nothing is paid.
+  def test_save_runs_the_missing_repeats_then_saves_and_warns_about_disagreements
+    write_checkpoint(FIRST, rows + [row('split', 'refund please', 'refund')],
+                     labels: [{ 'id' => 'split', 'pass' => 'a', 'values' => { 'intent' => 'billing' } }])
     run_full
 
-    out = with_env('EVAL' => 'router', 'FORCE' => '1', 'BY' => 'test') { capture_io { EvalTasks.invoke('save') }.first }
+    assert_equal 4, self.class.calls
 
+    out = with_env('EVAL' => 'router', 'BY' => 'test', 'YES' => '1') { capture_io { EvalTasks.invoke('save') }.first }
+
+    assert_equal 12, self.class.calls, 'r2 and r3 ran: a baseline is three complete full runs'
+    assert_match(/A baseline needs 3 complete full runs/, out)
+    assert_match(/full: 4 cases × 3 replicates, 4 cached, 8 to call/, out)
     assert_match(%r{Saved the baseline of router/#{FIRST} for default\. The checkpoint is frozen now\.}, out)
-    assert_match(/WARN  1 row\(s\) still wait for labels and are left out of this baseline: drafted \(draft\)/, out)
-    assert_path_exists Eval.path('router', FIRST, 'baselines', 'default', 'BASE.json')
+    assert_match(/WARN  1 case\(s\) were saved on the first label, where the labels disagree: split/, out)
     base = JSON.parse(File.read(Eval.path('router', FIRST, 'baselines', 'default', 'BASE.json')))
 
     assert_equal FIRST, base['checkpoint']
+    assert_equal [1, 2, 3], base['replicates']
     assert_equal %w[cases.jsonl eval.rb labels.jsonl], base['files'].keys.sort
+  end
+
+  def test_save_asks_before_running_and_without_a_terminal_calls_nothing
+    write_checkpoint(FIRST, rows)
+    run_full
+    out = with_env('EVAL' => 'router', 'YES' => nil) do
+      ActiveGenieEvalTasks.stub(:interactive?, false) { capture_io { EvalTasks.invoke('save') }.first }
+    end
+
+    assert_match(/Nothing was called\. Re-run with YES=1 to spend it\./, out)
+    assert_equal 3, self.class.calls
+    refute_path_exists Eval.path('router', FIRST, 'baselines')
+  end
+
+  def test_save_refuses_while_a_case_has_no_gold_before_it_spends
+    write_checkpoint(FIRST, rows + [{ 'id' => 'unlabeled', 'input' => { 'text' => 'refund' } }])
+    run_full
+    _, err = with_env('EVAL' => 'router', 'YES' => '1') do
+      capture_io { assert_raises(SystemExit) { EvalTasks.invoke('save') } }
+    end
+
+    assert_includes err, 'Not saved: 1 case(s) of router have no gold yet: unlabeled.'
+    assert_includes err, 'evals/LABELING.md'
+    assert_includes err, 'rake active_genie:eval:accept EVAL=router'
+    assert_equal 4, self.class.calls, 'nothing ran for the save'
+    refute_path_exists Eval.path('router', FIRST, 'baselines')
   end
 
   def test_the_checkpoint_task_needs_a_slug_and_copies_only_the_data
@@ -126,6 +159,11 @@ class AppEvalCheckpointTest < Minitest::Test
     assert_includes out, "create  evals/router/#{newest.checkpoint}/"
     assert_includes out, "router: #{FIRST} -> #{newest.checkpoint}: no changes yet"
     assert_equal %w[NOTICE.md cases.jsonl eval.rb labels.jsonl], Dir.children(newest.dir).sort
+
+    with_env('EVAL' => 'router', 'SLUG' => 'from_env') { capture_io { EvalTasks.invoke('checkpoint') } }
+    Eval.reset!
+
+    assert_match(/\A\d{14}_from_env\z/, Eval.fetch('router').checkpoint, 'EVAL= and SLUG= work like the brackets')
   end
 
   def test_check_shows_a_draft_checkpoints_diff_against_the_one_before

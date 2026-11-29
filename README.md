@@ -71,7 +71,7 @@ Full documentation is at [activegenie.ai](https://activegenie.ai):
 - [Quickstart](https://activegenie.ai/introduction/quickstart)
 - [Configuration](https://activegenie.ai/reference/config)
 - [Evaluating your features](https://activegenie.ai/guides/evals): golden-set evals for your own LLM
-  features, with `rake "active_genie:eval:new[name]"`
+  features, with `rake active_genie:eval:new EVAL=name`
 - [Benchmark results](https://activegenie.ai/benchmark/latest)
 - [Eval: how changes to the gem are measured](evals/README.md)
 

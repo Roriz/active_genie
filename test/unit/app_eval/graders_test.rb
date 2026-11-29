@@ -22,6 +22,17 @@ class AppEvalGradersTest < Minitest::Test
     output(text).merge('twin' => { 'data' => twin, 'reasoning' => reasoning })
   end
 
+  def test_without_a_named_grader_the_gold_shape_picks_one
+    assert grade(nil, { 'band' => [60, 100] }, output(75)).pass
+    assert grade(nil, { 'winner' => 'a' }, output('a')).pass
+    assert grade(nil, { 'checks' => [{ 'type' => 'any_item', 'any_of' => ['pear'] }] }, output(%w[Pears])).pass
+    assert grade(nil, { 'fields' => { 'value' => { 'present' => true, 'check' => 'eq', 'value' => 'x' } } }, output('X')).pass
+    assert_equal 'rubric', Graders.shape({ 'rubric' => 'Polite.', 'band' => [70, 100] }), 'a rubric has a band too'
+    error = assert_raises(ActiveGenie::Eval::UnknownGoldShapeError) { grade(nil, { 'expected' => 'x' }, output('x')) }
+
+    assert_includes error.message, ': the gold {"expected":"x"} has no key that says how to grade it.'
+  end
+
   def test_fields_assigns_the_five_outcomes
     gold = { 'fields' => {
       'name' => { 'present' => true, 'check' => 'eq', 'value' => 'Alex Rivera' },

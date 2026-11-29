@@ -43,7 +43,7 @@ Plain `rake test` also runs `test:integration`, which builds a Rails app in `/tm
   `eval_install.rake` into apps, because `test.rake` would hook an app's `rake test` and clear its
   API keys. Tasks only the gem needs go in `tasks/`, which isn't shipped. The install tasks keep
   their templates next to them in `lib/tasks/templates/`: `active_genie.rb` for `install.rake`, and
-  `eval/` for `eval_install.rake` (`active_genie:eval:install` and `active_genie:eval:new[name]`).
+  `eval/` for `eval_install.rake` (`active_genie:eval:new`).
 - `test/unit/` (offline, WebMock and per-provider fixtures), `test/integration/` (installs into a
   fresh Rails app) and `test/e2e/` (live, paid).
 - `tmp/` is gitignored and skipped by RuboCop. Put scratch files and downloads there.
