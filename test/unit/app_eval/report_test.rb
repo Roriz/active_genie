@@ -17,7 +17,7 @@ class AppEvalReportTest < Minitest::Test
     @app = Dir.mktmpdir
     Eval.reset!
     Eval.app_root = @app
-    capture_io { EvalInstallTasks.invoke('install') }
+    EvalInstallTasks.config!
     File.write(File.join(@app, 'router.rb'), 'v1')
   end
 
@@ -113,8 +113,8 @@ class AppEvalReportTest < Minitest::Test
     overview = Eval::Overview.new(system:)
     text = overview.report.concat(overview.plan(mode: 'quick', runners: [runner])).to_text
 
-    assert_match(/^  run\s+3\s+1\s+4$/, text)
-    assert_match(/^  waiting for labels\s+0\s+1\s+1$/, text)
+    assert_match(/^  with gold\s+3\s+1\s+4$/, text)
+    assert_match(/^  no gold yet\s+0\s+1\s+1$/, text)
     assert_match(/difficulty\s+easy 3 · subtle 1/, text)
     assert_match(/field intent\s+2 values \(refund 3 · billing 1\)/, text)
     assert_match(/field order_id\s+present 4 · checks eq/, text, 'an id is not a category')
@@ -192,7 +192,7 @@ class AppEvalReportTest < Minitest::Test
     end
     rows = [%w[a refund 1 dev easy], %w[b refund 2 dev easy], %w[c billing 3 dev subtle], %w[d refund 4 test easy]]
            .map { |id, intent, order, pool, diff| { 'id' => id, 'pool' => pool, 'tags' => { 'difficulty' => diff }, 'input' => {}, 'gold' => gold.call(intent, order) } }
-    rows << { 'id' => 'e', 'pool' => 'test', 'status' => 'draft', 'input' => {}, 'gold' => gold.call('refund', '5') }
+    rows << { 'id' => 'e', 'pool' => 'test', 'input' => {} }
     Eval::Store.write_jsonl(File.join(dir, 'cases.jsonl'), rows)
     Eval.reset!
     Eval.app_root = @app

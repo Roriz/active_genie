@@ -9,8 +9,8 @@ module ActiveGenie
       CODE = 'AG-E202'
       MESSAGE = '%<path>s is not valid YAML: %<error>s'
       FIX = <<~FIX
-        Fix the line the YAML error names. The file is a YAML hash; the one
-        `rake active_genie:eval:install` writes is the reference:
+        Fix the line the YAML error names. The file is a YAML hash, and every key is optional; the one
+        `rake active_genie:eval:new` writes is the reference:
 
           dev:
             provider: openai

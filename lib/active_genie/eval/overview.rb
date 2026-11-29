@@ -9,27 +9,30 @@ module ActiveGenie
     #   ticket_router/20260101120000_initial (draft) · openai/gpt-6.1-terra · code 830a8f71 · main 3012c2b0
     #
     #   Cases           dev  test  total
-    #     run            12    30     42
+    #     with gold      12    30     42
     #   ...
     #   Plan: quick, 12 dev cases, 4 cached, 8 to call
     #     ~8 case runs · ~32000 tokens · ~$0.04 · ~1:02
     class Overview
-      STATES = { 'run' => ->(row) { Store.runs?(row) },
-                 'waiting for labels' => ->(row) { %w[draft queued].include?(row['status']) },
-                 'left out' => ->(row) { %w[dropped excluded].include?(row['status']) } }.freeze
+      STATES = { 'with gold' => ->(row) { Store.runs?(row) && row['gold'] },
+                 'no gold yet' => ->(row) { Store.runs?(row) && !row['gold'] },
+                 'left out' => ->(row) { !Store.runs?(row) } }.freeze
       TOP = 4 # values shown per tag or field before "…"
       PRESENCE = { true => 'present', false => 'absent' }.freeze
 
       def initialize(system:)
         @system = system
         @definition = system.definition
-        @rows = Store.rows(@definition)
-        @running = @rows.select { |row| Store.runs?(row) }
+        @statuses = Labeling.statuses(@definition)
+        @rows = @statuses.rows
+        @running = @rows.select { |row| Store.runs?(row) && row['gold'] }
       end
 
       def report
         report = Report.new.line(title)
         report.heading('Cases').table(['', 'dev', 'test', 'total'], case_rows)
+        disagreed = @rows.select { |row| row['status'] == 'disagreed' }.map { |row| row['id'] }
+        report.line("  #{disagreed.size} case(s) where the labels disagree run on the first label: #{disagreed.join(', ')}") if disagreed.any?
         report.blank.concat(diversity)
       end
 
@@ -80,7 +83,7 @@ module ActiveGenie
       def case_rows
         STATES.filter_map do |state, matches|
           rows = @rows.select(&matches)
-          next if rows.empty? && state != 'run'
+          next if rows.empty? && state != 'with gold'
 
           dev = rows.count { |r| r['pool'] == 'dev' }
           test = rows.count { |r| r['pool'] == 'test' }
@@ -90,7 +93,7 @@ module ActiveGenie
 
       def diversity
         report = Report.new
-        return report.line('no case runs yet: add rows to cases.jsonl (see evals/README.md)') if @running.empty?
+        return report.line('no case has a gold yet: label them (see evals/LABELING.md)') if @running.empty?
 
         difficulty = @running.map { |r| tags(r)['difficulty'].then { |d| d.nil? ? 'untagged' : d.to_s } }
         report.pairs([['difficulty', tally(difficulty.tally)]] + tag_pairs + gold_pairs)
@@ -112,7 +115,7 @@ module ActiveGenie
       def gold_pairs
         return [['gold', 'graded by a custom block']] if @definition.custom_grader?
 
-        case @definition.grader
+        case @statuses.kind
         when 'fields' then field_pairs
         when 'band', 'rubric'
           [['gold bands', tally(@running.filter_map { |r| r.dig('gold', 'band')&.inspect }.tally)]]
@@ -144,7 +147,7 @@ module ActiveGenie
         return if @definition.custom_grader?
 
         waiting = runners.sum { |runner| runner.unjudged.size }
-        new_calls = @definition.grader == 'rubric' ? to_call : 0
+        new_calls = @running.any? { |r| Graders.shape(r['gold']) == 'rubric' } ? to_call : 0
         judged_fields = @running.any? { |r| (r.dig('gold', 'fields') || {}).values.any? { |s| s['judge'] } }
         return if waiting.zero? && new_calls.zero? && !judged_fields
 

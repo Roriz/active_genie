@@ -1,32 +1,31 @@
-# Models your evals run against. `dev` is what `active_genie:eval:quick` and `:full` use by default;
-# PROVIDER=... MODEL=... override it for one run. If your feature uses ActiveGenie, the run points
-# ActiveGenie at this provider and model; any other code gets them in the `call` block's context.
-dev:
-  provider: openai
-  model: gpt-6.1-terra
+# Settings for every eval in this folder. All of them are optional: remove the # to use one.
 
-# Grades `rubric` rows and the `fields` marked `judge: true`, only in a run you confirm (or YES=1).
-# Pin it: changing the judge changes the grades, so treat that as a new baseline.
-judge:
-  provider: anthropic
-  model: claude-sonnet-5-5
+# The provider and model runs use. Without it, runs use your app's own ActiveGenie config.
+# PROVIDER=... MODEL=... change it for one run.
+# dev:
+#   provider: openai
+#   model: gpt-6.1-terra
 
-# Prices for cost estimates (USD per million tokens). Without one, runs print token counts only.
-usd_per_million_tokens:
-  gpt-6.1-terra: { input: 1.0, output: 5.0 }
+# The model that grades `rubric` golds and fields marked `judge: true`. Needed only if you use them.
+# Keep it fixed: a new judge means a new baseline.
+# judge:
+#   provider: anthropic
+#   model: claude-sonnet-5-5
 
-# Used for the estimate until a run has recorded real token usage.
-default_tokens_per_call: { input: 3000, output: 1000 }
+# Prices in USD per million tokens, so a run can show its cost before it asks.
+# usd_per_million_tokens:
+#   gpt-6.1-terra: { input: 1.0, output: 5.0 }
 
-# Optional: the files every eval depends on, as globs from the app root, for evals whose eval.rb has
-# no `watch` of its own.
+# Tokens per call to assume until a run has measured them.
+# default_tokens_per_call: { input: 3000, output: 1000 }
+
+# The files every eval depends on, as globs from the app root, for an eval.rb without `watch`.
 # watch:
 #   - app/services/**/*.rb
 #   - config/initializers/active_genie.rb
 
-# Cases run in parallel threads. Keep it at 1 if your feature isn't thread-safe.
-concurrency: 1
+# How many cases run at once (default 1). Raise it only if your feature is thread-safe.
+# concurrency: 4
 
-# How many checkpoints (evals/<name>/<timestamp>_<slug>/) an eval keeps before
-# `active_genie:eval:check` warns. Nothing is deleted for you: remove the oldest folders by hand.
-keep_checkpoints: 3
+# How many checkpoints an eval keeps before `check` warns (default 3). Nothing is deleted for you.
+# keep_checkpoints: 3

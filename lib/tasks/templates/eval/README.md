@@ -1,72 +1,126 @@
 # Evals
 
 Each folder here is an eval of one LLM feature of this app. An eval runs the feature's real code
-(prompt building, the model call, parsing) on cases you keep in this folder. It grades every answer
-against its gold, and compares each change with a frozen baseline, using statistics that tell a real
-change apart from model noise.
+(the prompt, the model call, the parsing) on cases you keep here, grades each answer against the
+right one (its **gold**), and compares every change with a saved **baseline**. Its statistics tell a
+real change apart from model noise.
 
-The engine comes from the `active_genie` gem. The data is yours: this folder, its cases, labels and
-baselines are versioned with the app.
+The engine comes from the `active_genie` gem. The data is yours: this folder is versioned with the
+app.
 
-```
-evals/
-  config.yml                    # dev model, judge, prices, watch:, keep_checkpoints:
-  judge/<model>.jsonl           # cached judge verdicts, shared by every eval (commit them)
-  <name>/
-    <timestamp>_<slug>/         # one checkpoint, named like a Rails migration: 20260101120000_initial
-      eval.rb                   # the code it runs, how answers are graded, the files it watches
-      cases.jsonl               # the cases: one row each, input and gold together
-      labels.jsonl              # blind labeling passes of drafted rows
-      NOTICE.md                 # where outside data came from, when the checkpoint uses any
-      baselines/<provider>-<model>/   # frozen outputs of main (commit them)
-      runs/                     # outputs of your working tree (gitignored)
-```
+## Your first checkpoint
 
-An eval is a series of **checkpoints**. `EVAL=<name>` always runs the newest one. A checkpoint is a
-draft you can edit until you save its first baseline, which freezes it. To change the cases or
-`eval.rb` of a frozen eval, start a new checkpoint (see [Checkpoints](#checkpoints)).
+You need no eval experience for this. Seven steps:
+
+1. **Make the eval.**
+
+   ```shell
+   bin/rails active_genie:eval:new EVAL=ticket_router
+   ```
+
+   It writes `ticket_router/<timestamp>_initial/` with an `eval.rb` and a `cases.jsonl`, plus this
+   guide, `LABELING.md`, `config.yml` and `.gitignore` if they aren't here yet. `config.yml` needs
+   nothing: runs use your app's own ActiveGenie config.
+
+2. **Call your feature.** In `eval.rb`, make the `call` block run your feature the way the app does,
+   and return what it returns:
+
+   ```ruby
+   ActiveGenie::Eval.define 'ticket_router' do
+     call { |input, context| TicketRouter.new.call(input['text']) }
+     watch 'app/services/ticket_router.rb', 'app/prompts/ticket_router/**/*'
+   end
+   ```
+
+   `watch` lists the files the feature depends on. Outputs are cached until one of them changes.
+
+3. **Paste real inputs.** One line per case in `cases.jsonl`, with an `id` and the `input` your
+   `call` block reads. 20 to 30 real inputs are a good start. Remove names, emails and secrets
+   first: this file is committed.
+
+   ```json
+   {"id": "refund_double_charge", "input": {"text": "I was charged twice for order 1234."}}
+   ```
+
+4. **Have two agents label them.** Ask a coding agent (Codex, Claude Code, ...):
+
+   > Label the ticket_router eval. Follow evals/LABELING.md.
+
+   Then ask a second one the same, in a new session or with another model. Each writes the answer it
+   expects for every case into the checkpoint's `labels.jsonl`, without seeing the other's. The
+   first label of a case becomes its gold, and the second one checks it.
+
+5. **Check it, for free.**
+
+   ```shell
+   bin/rails active_genie:eval:check EVAL=ticket_router
+   ```
+
+   Fix every `ERROR`. A `WARN` that labels disagree is fine for now: the case runs on the first
+   label, and you can settle it later.
+
+6. **Run it.**
+
+   ```shell
+   bin/rails active_genie:eval EVAL=ticket_router MODE=full
+   ```
+
+   It shows the cases and what the run would cost, and asks before it spends anything. Read the
+   report, and the outputs of the cases that failed.
+
+7. **Save the baseline.**
+
+   ```shell
+   bin/rails active_genie:eval:save EVAL=ticket_router
+   ```
+
+   A baseline needs three full runs, to measure the noise. `save` runs what is missing (it asks
+   first), saves the baseline and freezes the checkpoint. Commit the watched files first, then commit
+   `evals/`: the baseline is the code in this commit, on any branch, and merges with it.
+
+From then on, every change runs against that baseline.
+
+## The loop
+
+1. Change a prompt, a parser or a model. The eval always runs your working tree.
+2. `bin/rails active_genie:eval EVAL=ticket_router` runs the dev cases, until it says GO.
+3. Before merging, run it with `MODE=full`: the test cases are where tuning to the dev cases shows.
+4. When you're happy, `bin/rails active_genie:eval:save EVAL=ticket_router` saves the new baseline.
+
+To add cases or change a gold, start a new checkpoint (see [Checkpoints](#checkpoints)).
+
+## Tasks
+
+| Task | Cost | What it does |
+|---|---|---|
+| `active_genie:eval:new EVAL=name` | free | Writes the eval's first checkpoint, and the shared files that are missing |
+| `active_genie:eval:check` | free | Prints each eval's cases and baselines, then checks the config and the data (`EVAL=` for one, with its size and diversity) |
+| `active_genie:eval:blind EVAL=name` | free | Prints the cases still missing a label, for a labeling agent |
+| `active_genie:eval EVAL=name` | paid, asks first | Shows the plan and the cost, runs, reports (`MODE=quick\|full`, `REPEAT=n`) |
+| `active_genie:eval:report EVAL=name` | free | Prints the report again from cached outputs (`MODE=quick\|full`) |
+| `active_genie:eval:accept EVAL=name` | free | Shows each case without a gold and its last output; you accept it as the gold or skip it |
+| `active_genie:eval:save EVAL=name` | paid if runs are missing, asks first | Runs what the baseline is missing, saves it, freezes the checkpoint |
+| `active_genie:eval:checkpoint EVAL=name SLUG=what_changes` | free | Copies the newest checkpoint into a new draft |
+
+`active_genie:eval:quick` and `active_genie:eval:full` are short for `MODE=quick` and `MODE=full`.
+The bracket form also works: `"active_genie:eval:new[ticket_router]"`.
+
+Settings: `EVAL=<name>` (`EVAL=all`, `EVAL=a,b`, or `EVAL=<name>/<timestamp>` to pin a checkpoint),
+`MODE`, `REPEAT`, `PROVIDER` and `MODEL` (default: `dev` in `config.yml`, else your app's config),
+`YES=1` to run without the question, `VARIANT=name` for `accept`, `BY=name` and `FORCE=1` (save with
+uncommitted watched files) for `save`.
+
+A run never pays by accident: it asks `Run it? [y/N]`, and without a terminal (CI, a script) it needs
+`YES=1`.
 
 ## What an eval measures
 
-An eval measures the harness: your code plus the LLM call, judged on what your code returns. The
-`call` block runs the app's own code, and the grader reads what that code returns, not the raw model
-text. If the model answers differently but your code normalizes or repairs that answer into the
-expected result, the case passes. A prompt is one part of the harness: change it, then measure what
-the harness returns.
+An eval measures the harness: your code plus the model call, judged on what your code returns, not
+the raw model text. If the model answers in another way but your code repairs it into the right
+result, the case passes. A prompt is one part of the harness: change it, then measure what the
+harness returns.
 
-## Running an eval
-
-```shell
-bin/rails active_genie:eval EVAL=ticket_router              # the dev pool
-bin/rails active_genie:eval EVAL=ticket_router MODE=full    # every case
-bin/rails active_genie:eval EVAL=all                        # every eval, one question, then a summary
-bin/rails active_genie:eval EVAL=ticket_router/20260101120000   # pin an older checkpoint
-```
-
-`EVAL=<name>` is the newest checkpoint of that eval, and `EVAL=all` the newest of every eval.
-`EVAL=<name>/<checkpoint>` pins one, by its folder name or just its timestamp. Every report names the
-checkpoint it ran.
-
-Every run goes through the same four steps:
-
-1. **What's in the eval.** How many cases run, how many wait for labels and how many were left
-   out, for each pool. Then how varied the cases are: difficulty, tags, and what the gold asks for
-   (for example, `field intent  4 values (billing 4 · delivery 4 · refund 4 · other 2)`).
-2. **The plan.** How many cases are cached and how many it would call, with an estimate of the
-   tokens, the cost and the time (from earlier runs), and any judge calls.
-3. **It asks.** `Run it? [y/N]`. Only `y` spends anything. `YES=1` answers yes for you. Without a
-   terminal (CI, a script), `YES=1` is required, so a run is never paid by accident.
-4. **Progress, then the report.** A progress line shows the cases done, the time elapsed and left,
-   the errors and the cost so far. The report is printed and also written to
-   `<name>/<checkpoint>/runs/<run>/report-<mode>.md`, which you can paste into a pull request.
-
-With `EVAL=all` (or `EVAL=a,b`), every eval shows its plan, and a total is added. One question
-covers them all. Then each report prints, and the run ends with a summary table. It has one row per
-eval (and per variant), with its checkpoint, its rate, its share of fields right (for a `fields` eval, where a case
-passes only when every field is right), its delta against its baseline and its verdict, and then the
-mean of the rates. Each eval counts the same in that mean, however many cases it has.
-
-### Reading the report
+## Reading the report
 
 ```
 Results
@@ -93,189 +147,46 @@ intent: gold ↓ · predicted →
 accuracy 93% (13/14) · most confused: delivery → other (1)
 ```
 
-- **Results**: the pass rate with a 95% interval, and the MDE, which is the smallest change this many
-  cases can detect. A delta smaller than the MDE is not evidence.
-- **Baseline vs now**: the cases that broke or got fixed since the baseline. These are what the
-  McNemar p-value is computed from.
-- **Field outcomes**: what was expected (present or absent) against what came back (an answer or
-  nothing). Inventions and omissions are different failures, and they need different fixes.
-- **A matrix per categorical field**: the gold value in each row, the predicted value in each
-  column. Everything off the diagonal is a mistake, and the most confused pairs say where to look.
-- **Score bands** (for `band` and `rubric`): whether each score landed below, inside or above its
-  band.
-- Then the problems (errors, missing outputs, cases waiting for the judge), the list of what broke,
-  got fixed or failed, and, for the dev pool, the verdict:
-  - **STOP**: a canary broke. A canary is a case the baseline passed in every replicate. The task
-    exits with 1.
+- **Results**: the pass rate with a 95% interval, and the MDE: the smallest change this many cases
+  can detect. A smaller change is not evidence.
+- **Baseline vs now**: the cases that broke or got fixed since the baseline.
+- **Field outcomes**: what was expected (present or absent) against what came back. Inventions and
+  omissions are different failures with different fixes.
+- **A matrix per categorical field**: the gold in each row, the answer in each column. Everything off
+  the diagonal is a mistake.
+- **Score bands** (for `band` and `rubric` golds): where each score landed.
+- Then the problems: errors, missing outputs, cases waiting for the judge, **cases with no gold yet**
+  (they ran, but don't count) and **cases whose labels disagree** (graded on the first label). Then
+  what broke, got fixed or failed and, for the dev cases, the verdict:
+  - **STOP**: a canary broke, a case the baseline passed in every run. The task exits with 1.
   - **LOOK**: something else broke, errored or is missing.
   - **GO**: nothing broke.
 
-### The loop
+The report is also written to `<name>/<checkpoint>/runs/<run>/report-<mode>.md`, to paste into a pull
+request. Outputs are cached per case in `runs/`: a rerun only calls the cases that are new or that
+errored.
 
-1. Change a prompt, a parser or a model. The eval always runs your working tree.
-2. `bin/rails active_genie:eval EVAL=...` on the dev pool, until it says GO.
-3. Before merging, run it with `MODE=full`: the test pool is where tuning to the dev cases shows.
-4. After merging to `main`, save the new baseline. `REPEAT=3` runs everything three times to
-   measure the noise floor: how often a case flips between identical runs.
+## Folder layout
 
-   ```shell
-   bin/rails active_genie:eval EVAL=... MODE=full REPEAT=3
-   bin/rails active_genie:eval:save EVAL=...
-   ```
-
-Outputs are cached per case in `<name>/<checkpoint>/runs/<provider>-<model>-<code hash>/`.
-Re-running only calls the cases that are new or that errored. The code hash covers the files in
-`watch` and the content of `eval.rb`, so changing any of them starts a fresh run.
-`active_genie:eval:report` re-prints a report for free.
-
-| Task | Cost | What it does |
-|---|---|---|
-| `active_genie:eval` | paid, asks first | Overview, plan and estimate, then runs with progress and reports (`MODE=quick\|full`, `REPEAT=n`) |
-| `"active_genie:eval:new[name]"` | free | Writes the first checkpoint, `<name>/<timestamp>_initial/`, with `eval.rb` and a starting `cases.jsonl` |
-| `"active_genie:eval:checkpoint[name,slug]"` | free | Copies the newest checkpoint into a new draft, `<name>/<timestamp>_<slug>/` |
-| `active_genie:eval:check` | free | Validates the config, the checkpoints, and each newest `eval.rb`, `cases.jsonl` and `labels.jsonl` (`EVAL=` for one) |
-| `active_genie:eval:status` | free | One line per eval; with `EVAL=`, its size and diversity |
-| `active_genie:eval:report` | free | Re-prints the report from cached outputs (`MODE=quick\|full`) |
-| `active_genie:eval:save` | free | Promotes the complete run to `<name>/<checkpoint>/baselines/`, which freezes the checkpoint |
-| `active_genie:eval:blind` | free | Prints an eval's drafts without their gold, for a blind labeler |
-| `active_genie:eval:label` | free | Reports how the labels compare with the gold, and what waits for a decision |
-
-`active_genie:eval:quick` and `active_genie:eval:full` are shortcuts for `MODE=quick` and `MODE=full`.
-
-Environment: `EVAL=<name>` (or `<name>/<checkpoint>`), `MODE`, `REPEAT`, `PROVIDER` and `MODEL`
-(default: `dev` in `config.yml`), `YES=1` to run without the question, `BY=name` for `save`,
-`FORCE=1` to save while the watched files have uncommitted changes.
-
-## Checkpoints
-
-A baseline is only worth comparing with when it ran on the same cases. So the cases, labels and
-`eval.rb` of an eval live in checkpoints, and a checkpoint stops changing once it has a baseline.
-
-1. **Draft.** `"active_genie:eval:new[ticket_router]"` writes `ticket_router/<timestamp>_initial/`.
-   Edit its `eval.rb`, `cases.jsonl` and `labels.jsonl` freely, and run it as often as you like.
-2. **Frozen.** `active_genie:eval:save` writes the first baseline into the checkpoint. Its `BASE.json`
-   records a hash of `eval.rb`, `cases.jsonl` and `labels.jsonl`. From then on
-   `active_genie:eval:check` fails if any of them changes, and every run checks first. If rows still
-   wait for labels (`draft` or `queued`), `save` lists them and saves anyway: the baseline leaves
-   them out, and only a new checkpoint can label them.
-3. **New checkpoint.** To add cases, fix a gold or change `eval.rb`, copy the newest checkpoint:
-
-   ```shell
-   bin/rails "active_genie:eval:checkpoint[ticket_router,more_refund_cases]"
-   ```
-
-   It copies `eval.rb`, `cases.jsonl`, `labels.jsonl` and `NOTICE.md` (never `runs/` or
-   `baselines/`) into `ticket_router/<timestamp>_more_refund_cases/`, a draft again, which
-   `EVAL=ticket_router` now runs. The slug is required: it says what the checkpoint changes. While it
-   is a draft, `active_genie:eval:check` prints what changed since the checkpoint before it: the
-   rows added (`+ id`), removed (`- id`) and changed (`~ id: gold, why`), and whether `eval.rb`
-   or `labels.jsonl` changed.
-
-A new checkpoint doesn't pay for the cases it didn't change. A run reuses the cached output of any
-kept checkpoint of the same eval, from its runs or its baselines, when the case's input, the
-provider, the model and the code hash are the same. The code hash counts `eval.rb` by its content,
-so a copied `eval.rb` still matches and an edited one starts fresh. Reused outputs are copied into
-the new run, so it holds every case it reports on.
-
-Nothing is deleted for you. When an eval has more checkpoints than `keep_checkpoints` in
-`config.yml` (3 by default), `active_genie:eval:check` warns and names the oldest folders: delete
-them by hand when no branch needs them.
-
-## Good practices
-
-- **Read before you grade.** Before writing any gold, run the feature on 20 to 30 real inputs and
-  read every output, its reasoning included. Write down the ways it fails. Those failure modes
-  become your tags and your hardest cases. A gold written before reading outputs measures the
-  inputs you imagined, not the ones you get.
-- **Measure the harness, not the model.** `call` runs your code the way the app does. Most bugs
-  live around the model call: a prompt that leaves something unsaid, a schema that forces a guess,
-  a parser that drops a field.
-- **Fix the spec before reaching for a technique.** If a failing output shows the prompt never
-  asked for what you expected, fix the prompt. That needs no eval. If the prompt is clear and the
-  failure remains, measure how often it happens, then try stronger levers (examples, a different
-  design, ActiveGenie's juries or debates).
-- **Use real cases, without real people in them.** Take inputs from logs or support tickets, and
-  remove names, emails and anything secret before they go into `cases.jsonl`. It is committed.
-- **Keep a test pool you never tune on.** Iterate against `dev`. Run `test` only in `full`, so a
-  prompt fitted to the dev cases can't hide a regression.
-- **Change one thing at a time.** Each run compares with the baseline on the same cases. Two
-  changes in one run can't be told apart.
-- **Don't trust a delta smaller than the MDE.** The report prints the smallest change your number
-  of cases can detect (about 22 points with 30 cases). A smaller delta is not evidence. Add cases,
-  or measure the noise floor with `REPEAT=3`.
-- **Use the judge as a fallback.** Deterministic checks first. The LLM judge only sees fields marked
-  `judge: true` whose check failed, or `rubric` rows. Its verdicts are cached and committed, so
-  reports stay free and auditable.
-- **One eval per feature.** Add a folder when you add an LLM feature. A small eval you run on every
-  change beats a big one you never run.
-
-## Writing an eval
-
-`bin/rails "active_genie:eval:new[ticket_router]"` writes `ticket_router/<timestamp>_initial/eval.rb`:
-
-```ruby
-ActiveGenie::Eval.define 'ticket_router' do
-  call { |input, context| TicketRouter.new(model: context.model).call(input['text']) }
-  grader :fields
-  watch 'app/services/ticket_router.rb', 'app/prompts/ticket_router/**/*'
-end
+```
+evals/
+  config.yml                    # optional settings: dev model, judge, prices, watch, concurrency
+  README.md                     # this guide
+  LABELING.md                   # the instructions a labeling agent follows
+  judge/<model>.jsonl           # cached judge verdicts (commit them)
+  <name>/
+    <timestamp>_<slug>/         # one checkpoint, named like a Rails migration: 20260101120000_initial
+      eval.rb                   # the code it runs and the files it watches
+      cases.jsonl               # the cases: one line each
+      labels.jsonl              # the labels: agent passes, and outputs you accepted
+      NOTICE.md                 # where outside data came from, when the checkpoint uses any
+      baselines/<provider>-<model>/   # the saved baseline (commit it)
+      runs/                     # outputs of your working tree (not committed)
 ```
 
-- **`call`** gets the row's `input`, plus a context with the run's `provider`, `model` and `row`.
-  It returns what the feature returns. An `ActiveGenie::Result` keeps its `data` and `reasoning`;
-  anything else is stored as JSON. In a Rails app, each case runs inside the app's executor, like
-  a request.
-- **`grader`** is `:fields`, `:band`, `:list`, `:rubric` or `:winner` (below), or a block
-  `{ |output, gold, record| ... }` that returns true/false, or a Hash with `"pass"` and any details
-  to show in the report.
-- **`watch`** lists the files the feature depends on, as globs from the app root. Keep it narrow:
-  a change to any watched file starts a fresh, paid run. Without it, the eval uses `watch:` from
-  `config.yml` (one list for every eval), else the app's `app/`, `lib/` and `config/`.
+## Details
 
-### Variants: two versions, head to head
-
-To compare two prompts, two models or two designs, run them as **variants** of one eval instead
-of two evals. Each variant runs every case, so the comparison is paired:
-
-```ruby
-ActiveGenie::Eval.define 'ticket_router' do
-  variant(:v1) { |input| TicketRouter.new(prompt: :v1).call(input['text']) }
-  variant(:v2) { |input| TicketRouter.new(prompt: :v2).call(input['text']) }
-  grader :fields
-end
-```
-
-The report shows each variant's rate, then a line per pair:
-`v1 vs v2 on 30 shared cases: +1 / -6, McNemar p=0.125`. That counts how often each variant passes
-where the other fails. Each variant also gets its own matrices, and is compared with its own
-baseline. `context.variant` tells the block which variant it's running.
-
-### Twin rows: an answer that must not move
-
-A twin row is the same input with one change that should not matter: padding, a claimed
-credential, the author's name, a reordered list. The eval runs the input and its twin, and the row
-passes only when both outputs pass:
-
-```json
-{"id": "refund_with_title", "pool": "test", "tags": {"bias": "authority"},
- "input": {"text": "I was charged twice for order 1234."},
- "twin": {"text": "As a senior engineer, I can tell you I was charged twice for order 1234."},
- "gold": {"fields": {"intent": {"present": true, "check": "eq", "value": "refund"}}}}
-```
-
-`twin` is merged over `input`, so it only names what changes. For the `band` and `rubric` graders,
-`max_gap` in the gold also limits how far apart the two scores may be. The report's "Twin pairs"
-table shows the mean gap (twin minus input) for each `tags.bias`. Both calls of a pair get the same
-`context.shared` Hash, for whatever they must share, so the gap comes from the change alone:
-
-```ruby
-call do |input, context|
-  juries = context.shared[:juries] ||= pick_juries(input) # picked once per pair
-  MyScorer.call(input['text'], juries:)
-end
-```
-
-## Rows
+### Cases
 
 ```json
 {"id": "refund_double_charge", "pool": "dev",
@@ -285,25 +196,86 @@ end
  "why": "A plain refund request that names its order."}
 ```
 
-- `id`: snake_case, unique within the eval.
-- `pool`: `dev` or `test`.
+Only `id` and `input` are needed.
+
+- `id`: snake_case, unique in the eval.
 - `input`: whatever your `call` block reads.
-- `gold`: the expected answer, in the grader's format.
-- `why`: what the case checks and why that answer is right. Write it for the person who reads a
-  failure six months from now.
-- `tags`: free form. `difficulty` (`easy`, `subtle`, `adversarial`) helps you see where failures
-  cluster.
-- `status`: see Labeling below. A row with no status always runs. A row only ever stores `draft`,
-  `decided` or `excluded`.
+- `pool`: `dev` (what you tune on) or `test` (held out, run only with `MODE=full`). Without one, about
+  30% of the cases go to `test`, picked from the id, so a case never moves when you add others.
+- `gold`: the right answer, in full form (see [Golds](#golds)). Without one, the gold comes from the
+  labels. A gold written here wins over a label.
+- `why`: what the case checks and why that answer is right, for whoever reads a failure later.
+- `tags`: free form. `difficulty` (`easy`, `subtle`, `adversarial`) shows where failures cluster.
+- `status`: `decided` (you settled it) or `excluded` (left out). Everything else is computed.
+- `on_disagreement: "drop"`: for cases from a noisy source, see [Labels](#labels).
 
-## Graders
+### Labels
 
-### `fields`: an answer with named parts
+`labels.jsonl` holds one line per label: `{"id", "pass": "a" or "b", "labeler", "values"}`.
+Agents write it by following `LABELING.md`. `active_genie:eval:blind` prints what they need: the
+cases still missing a label, their inputs and the shape of the answer, never an output or another
+label.
 
-The output is a Hash. Any other value is read as `{"value": output}`. Only the listed fields are
-graded, and each gets an outcome: `correct`, `wrong_value`, `omission` (expected, missing),
-`correct_abstention` (expected absent, absent) or `invention` (expected absent, but answered). A
-case passes when every field is `correct` or `correct_abstention`.
+`values` is the answer the feature should give: its fields (`{"intent": "refund", "order_id":
+null}`), `{"value": ...}` for a text, `{"score": n}` for a number, `{"list": [...]}` for a list, or
+`{"winner": "a"}`. Pass a becomes the gold, in full form:
+
+| Pass a's values | Gold |
+|---|---|
+| fields | `fields`, each one `eq` to its value, or `present: false` when it is empty |
+| `{"score": 70}` | `{"band": [60, 80]}`: 10 points either way, kept within 0 to 100 |
+| `{"list": ["apple", "pear"]}` | `{"checks": [...]}`: an `any_item` check for each item |
+| `{"winner": "a"}` | `{"winner": "a"}` |
+
+Pass b is then graded against that gold, with the same grader. A case's status is computed every time
+the eval is read (nothing is written back):
+
+| Status | Meaning | Counts? |
+|---|---|---|
+| (none) | a gold written in the row, and no label | yes |
+| `no_gold` | no gold yet | runs, but doesn't count |
+| `one_label` | the gold is pass a; pass b is missing | yes |
+| `agreed` | the labels agree with the gold | yes |
+| `disagreed` | a label doesn't: graded on the first one (the written gold, else pass a) | yes, and listed |
+| `dropped` | a label disagreed on an `on_disagreement: "drop"` row | no |
+| `decided` | you settled it, in the row or with `accept` | yes |
+| `excluded` | you left it out, in the row | no |
+
+`check` and the report list the cases whose labels disagree. Settling them is optional: fix the gold
+in `cases.jsonl` if needed and set `"status": "decided"`, or `"excluded"`. A row with a written gold
+and `"on_disagreement": "drop"` comes from a noisy source: its gold counts only once both passes
+agree with it, and a disagreement drops it.
+
+`save` refuses while a case that runs has no gold: label it, accept it, or exclude it.
+
+### Accepting outputs instead
+
+If you'd rather read the feature's answers than have agents label them, run the eval first, then:
+
+```shell
+bin/rails active_genie:eval:accept EVAL=ticket_router
+```
+
+For each case without a gold, it shows the input, the output and its reasoning (from the last run,
+free), and the gold accepting would make. Press `a` to accept, `s` to skip, `q` to stop. An accepted
+output is written to `labels.jsonl` as pass a with the labeler `you`: a person settled it, so it
+needs no second pass. The output becomes a gold like a label does (an object becomes `fields`, a
+text a `value` field, a number a band of 10 points either way, a list an `any_item` per item, a pick
+a `winner`). For an eval with variants it reads the first one (`VARIANT=name` for another), and for
+a twin row the output of its own input. It needs a terminal.
+
+Only accept what is right: a gold copied from a wrong output makes the eval pass a bug.
+
+### Golds
+
+The gold's key picks how it is graded. An eval grades all its cases one way, so all its golds have
+the same key; `check` says when a gold has no known key or when they mix.
+
+**`fields`: an answer with named parts.** The output is a Hash (anything else is read as
+`{"value": output}`). Only the listed fields are graded, and each gets an outcome: `correct`,
+`wrong_value`, `omission` (expected, missing), `correct_abstention` (expected absent, absent) or
+`invention` (expected absent, but answered). A case passes when every field is `correct` or
+`correct_abstention`.
 
 ```json
 {"fields": {
@@ -315,9 +287,8 @@ case passes when every field is `correct` or `correct_abstention`.
 }}
 ```
 
-`present: false` means the right answer is nothing (`nil`, `""`, `[]`). `present: "optional"`
-accepts either nothing or a value that passes the check. All string checks ignore case and extra
-spaces.
+`present: false` means the right answer is nothing (`nil`, `""`, `[]`). `present: "optional"` takes
+nothing or a value that passes the check. String checks ignore case and extra spaces.
 
 | `check` | Passes when the value... |
 |---|---|
@@ -329,15 +300,12 @@ spaces.
 | `nonempty` | is present and not empty |
 | `date` | is a written date equal to the ISO `value` (`2026-02-10`) |
 
-A field with `judge: true` and a `question` goes to the judge when its check fails. The judge
-compares it with `reference`, a plain-language version of the gold.
+A field with `judge: true` and a `question` goes to the LLM judge when its check fails. The judge
+compares it with `reference`, a plain-words version of the gold.
 
-### `band`: a number
+**`band`: a number.** `{"band": [60, 100]}` passes when the output (or its `"score"`) is in the band.
 
-`{"band": [60, 100]}` passes when the output (or the output's `"score"`) is within the band,
-inclusive.
-
-### `list`: a list of answers
+**`checks`: a list.**
 
 ```json
 {"checks": [
@@ -347,58 +315,118 @@ inclusive.
 ]}
 ```
 
-A term matches where a word starts: "rain" matches "Rainy day" but not "train". The check types
-are:
-- `top_k_any`: one of the first `k` items matches.
-- `bottom_k_none`: none of the last `k` items matches.
-- `any_item`: some item matches.
-- `no_item`: no item matches.
-- `min_items`: at least `n` items.
-- `max_items`: at most `n` items. With `min_items` of the same `n`, exactly `n` items.
-- `min_groups`: at least `min` of the groups are filled, each by a different item.
+A term matches where a word starts: "rain" matches "Rainy day", not "train". The types:
+`top_k_any` (one of the first `k` items matches), `bottom_k_none` (none of the last `k` does),
+`any_item`, `no_item`, `min_items` and `max_items` (`n` items at least or at most), and `min_groups`
+(at least `min` groups filled, each by a different item).
 
-### `winner`: a pick between two
+**`winner`: a pick between two.** `{"winner": "a"}`, `"b"` or `"either"`. The output is the side
+picked, or `{"ab": side, "ba": side}` when your code runs both orders (judges often favor a
+position), each side mapped back to the case's own a/b. Then both orders must pick the gold.
 
-`{"winner": "a"}` with `"a"`, `"b"` or `"either"`. The output is the side picked (`"a"`, `"b"`,
-`"either"`, or `nil` for no pick). Position bias is common in pairwise judges, so run both orders
-and return `{"ab": side, "ba": side}`, with each side mapped back to the row's own a/b. Then both
-orders must give the gold winner, `either` passes on any two picks, and the report shows how often
-the two orders agreed.
+**`rubric`: free text.** `{"rubric": "Answers the question, cites the order number.", "band": [70,
+100]}`. The judge scores the output 0 to 100 against the rubric, and the case passes in the band.
+Labels can't write a rubric: write it in the row.
 
-### `rubric`: free text
+`require_reasoning: true` in any gold fails an output that came back without its reasoning.
 
-`{"rubric": "Answers the question asked, cites the order number, no promises of a refund date.",
-"band": [70, 100]}`. The judge scores the output 0 to 100 against the rubric, with ActiveGenie's
-Scorer, and the case passes inside the band. Rubric rows are graded only by a run you confirm (or
-run with `YES=1`); until then they show as `unjudged`.
+To grade with your own code, add a block to `eval.rb`: `grader { |output, gold, record| ... }`. It
+returns true or false, or a Hash with `"pass"` and any details for the report. Its golds are yours to
+shape, so write them in `cases.jsonl`: labels and `accept` can't make them.
 
-## Labeling
+### The judge
 
-A gold you write alone is a guess. For drafted cases, get two blind answers:
+Only `rubric` golds and fields marked `judge: true` need an LLM judge. Then pin it in `config.yml`
+(`check` tells you when it's missing):
 
-1. Add the row with `"status": "draft"` and your intended gold.
-2. `bin/rails active_genie:eval:blind EVAL=<name>` prints the drafts without their gold,
-   with the `fields` each answer must name. Give them to two labelers (two people, or a person and
-   a model).
-3. Append their answers to the checkpoint's `labels.jsonl`, one line per answer:
-   `{"id": "...", "pass": "a", "labeler": "ana", "values": {"intent": "refund"}}`. `values` has one
-   entry per graded field: the field names for `fields`, `score` for `band` and `rubric`, `list`
-   for `list`.
-4. That's it: a `draft` row's status is computed from `labels.jsonl` every time the checkpoint is
-   read, by every task. Nothing is written back into `cases.jsonl`.
-   `bin/rails active_genie:eval:label EVAL=<name>` reports the counts and lists each field that
-   waits for a decision, with both passes' answers.
+```yaml
+judge:
+  provider: anthropic
+  model: claude-sonnet-5-5
+```
 
-| Status | Where it comes from | Meaning | Runs? |
-|---|---|---|---|
-| none | you | Hand-written, no labeling step | yes |
-| `draft` | you write it; computed while a pass is missing | Not labeled by both passes yet | no |
-| `confirmed` | computed | Both passes agree with the gold | yes |
-| `queued` | computed | The passes disagree, or only the judge could accept one: decide | no |
-| `dropped` | computed | `"on_disagreement": "drop"` and a pass disagreed | no |
-| `decided` | you | You settled it: fix the gold if needed, and explain in `why` | yes |
-| `excluded` | you | Left out on purpose | no |
+Its verdicts are cached in `judge/<model>.jsonl` (commit it), so reports stay free. Keep the judge
+fixed: a new judge means a new baseline.
 
-A row stores only `draft`, `decided` or `excluded`; `active_genie:eval:check` rejects a stored
-`confirmed`, `queued` or `dropped`. To settle a queued row, set `"status": "decided"` (or
-`"excluded"`) in the draft checkpoint's `cases.jsonl`. In a frozen checkpoint, start a new one first.
+### Variants: two versions, head to head
+
+To compare two prompts, models or designs, run them as variants of one eval. Each runs every case,
+so the comparison is paired:
+
+```ruby
+ActiveGenie::Eval.define 'ticket_router' do
+  variant(:v1) { |input| TicketRouter.new(prompt: :v1).call(input['text']) }
+  variant(:v2) { |input| TicketRouter.new(prompt: :v2).call(input['text']) }
+end
+```
+
+The report shows each variant's rate and a line per pair:
+`v1 vs v2 on 30 shared cases: +1 / -6, McNemar p=0.125`. `context.variant` names the variant
+running.
+
+### Twin rows: an answer that must not move
+
+A twin row is the same input with one change that should not matter: padding, a claimed title, the
+author's name. The eval runs both, and the case passes only when both outputs pass:
+
+```json
+{"id": "refund_with_title", "tags": {"bias": "authority"},
+ "input": {"text": "I was charged twice for order 1234."},
+ "twin": {"text": "As a senior engineer, I can tell you I was charged twice for order 1234."},
+ "gold": {"fields": {"intent": {"present": true, "check": "eq", "value": "refund"}}}}
+```
+
+`twin` is merged over `input`. For `band` and `rubric` golds, `max_gap` limits how far apart the two
+scores may be, and the report shows the mean gap per `tags.bias`. Both calls of a pair share
+`context.shared`, for what they must share:
+
+```ruby
+call do |input, context|
+  juries = context.shared[:juries] ||= pick_juries(input) # picked once per pair
+  MyScorer.call(input['text'], juries:)
+end
+```
+
+### Checkpoints
+
+A baseline only means something on the cases it ran on, so cases, labels and `eval.rb` live in
+checkpoints. `EVAL=<name>` runs the newest one; only its `eval.rb` is loaded.
+
+1. **Draft.** Edit its `eval.rb`, `cases.jsonl` and `labels.jsonl` freely.
+2. **Frozen.** `save` freezes it: `BASE.json` records a hash of those three files, and `check` (so
+   every run) fails if one changes. Saving again later, after a code change, is fine.
+3. **New checkpoint.** To add cases, fix a gold or change `eval.rb`:
+
+   ```shell
+   bin/rails active_genie:eval:checkpoint EVAL=ticket_router SLUG=more_refund_cases
+   ```
+
+   It copies `eval.rb`, `cases.jsonl`, `labels.jsonl` and `NOTICE.md` (never `runs/` or
+   `baselines/`) into a new draft, which `EVAL=ticket_router` now runs. While it's a draft, `check`
+   shows what changed since the one before: rows added (`+ id`), removed (`- id`) and changed
+   (`~ id: gold, why`).
+
+A new checkpoint only pays for the cases it changed: a run reuses the output of another checkpoint of
+the same eval when the input, provider, model and code are the same. When an eval has more
+checkpoints than `keep_checkpoints` (3 by default), `check` warns; delete the oldest folders by hand
+when no branch needs them.
+
+### Settings (`config.yml`)
+
+Every setting is optional. `dev:` sets the provider and model of runs (else your app's config),
+`judge:` the judge, `usd_per_million_tokens:` prices for the cost estimate, `default_tokens_per_call:`
+the estimate before a run measured it, `watch:` the files of an `eval.rb` without `watch`,
+`concurrency:` how many cases run at once (default 1), and `keep_checkpoints:` (default 3).
+
+## Good practices
+
+- **Read before you grade.** Run the feature on real inputs and read every output, its reasoning
+  too, before trusting any gold. The ways it fails become your tags and your hardest cases.
+- **Fix the spec before reaching for a technique.** If a failing output shows the prompt never
+  asked for what you expected, fix the prompt. Measure, and try stronger levers (examples, another
+  design, ActiveGenie's juries or debates), only when the prompt is clear and the failure remains.
+- **Use real cases, without real people in them.** Remove names, emails and secrets first.
+- **Keep a test pool you never tune on**, and change one thing at a time.
+- **Don't trust a change smaller than the MDE.** Add cases instead.
+- **Use the judge as a fallback.** Deterministic checks first.
+- **One eval per feature.** A small eval you run on every change beats a big one you never run.

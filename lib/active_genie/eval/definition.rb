@@ -6,7 +6,6 @@ module ActiveGenie
     #
     #   ActiveGenie::Eval.define 'ticket_router' do
     #     call { |input| TicketRouter.new.route(input['text']) }
-    #     grader :fields
     #     watch 'app/services/ticket_router.rb', 'app/prompts/ticket_router/**/*'
     #   end
     #
@@ -43,8 +42,9 @@ module ActiveGenie
           @definition.variants[name] = block
         end
 
-        # :fields, :band, :list, :rubric or :winner (see evals/README.md), or a block
-        # `{ |output, gold, row| ... }` returning true/false, or a Hash with "pass" and any details.
+        # Optional: without it, each gold's shape picks the grader (see evals/README.md). A block
+        # `{ |output, gold, row| ... }` grades with your own code: it returns true/false, or a Hash with
+        # "pass" and any details. A name (:fields, :band, :list, :rubric or :winner) only pins the shape.
         def grader(name = nil, &block)
           @definition.grader = block || name.to_s
         end
@@ -64,7 +64,7 @@ module ActiveGenie
       def initialize(name:, dir:)
         @name = name
         @dir = dir
-        @grader = 'fields'
+        @grader = nil
         @variants = {}
       end
 
