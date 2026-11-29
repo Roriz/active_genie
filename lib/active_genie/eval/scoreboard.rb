@@ -22,12 +22,13 @@ module ActiveGenie
       def markdown = document.to_markdown
 
       # One line per variant (one for an eval without variants), for a suite's summary table:
-      # { name:, cases:, rate:, fields:, delta: } where fields (the share of fields right) is nil for an
-      # eval without the fields grader, and delta is nil without a baseline.
+      # { name:, checkpoint:, cases:, rate:, fields:, delta: } where fields (the share of fields right) is
+      # nil for an eval without the fields grader, and delta is nil without a baseline.
       def summary_rows
         by_variant.map do |variant, rows|
-          { name: [@definition.name, variant].compact.join('/'), cases: rows.size, rate: rate(rows),
-            fields: Stats.mean(field_clusters(rows).flatten), delta: Stats.mean(deltas(paired_for(variant))) }
+          { name: [@definition.name, variant].compact.join('/'), checkpoint: @definition.checkpoint,
+            cases: rows.size, rate: rate(rows), fields: Stats.mean(field_clusters(rows).flatten),
+            delta: Stats.mean(deltas(paired_for(variant))) }
         end
       end
 
@@ -95,7 +96,7 @@ module ActiveGenie
       end
 
       def header
-        base = @baseline ? baseline_description : 'none yet (run eval:full on main, then eval:save)'
+        base = @baseline ? baseline_description : 'none yet in this checkpoint (run eval:full on main, then eval:save)'
         Report.new.line("ActiveGenie eval - #{@mode} - #{@system.describe}").line("baseline: #{base}")
       end
 

@@ -33,7 +33,7 @@ module ActiveGenie
       Eval::ConfigMissingError => -> { Eval::ConfigMissingError.new('/app/evals/config.yml') },
       Eval::ConfigSyntaxError => -> { Eval::ConfigSyntaxError.new('/app/evals/config.yml', 'did not find key') },
       Eval::DefineOutsideLoadError => -> { Eval::DefineOutsideLoadError.new('router') },
-      Eval::EvalNameMismatchError => -> { Eval::EvalNameMismatchError.new(folder: 'router', name: 'other') },
+      Eval::EvalNameMismatchError => -> { Eval::EvalNameMismatchError.new(folder: 'router', checkpoint: '20260101000000_initial', name: 'other') },
       Eval::UnknownEvalError => -> { Eval::UnknownEvalError.new('ruoter', %w[router]) },
       Eval::InvalidEvalNameError => -> { Eval::InvalidEvalNameError.new('Ticket Router') },
       Eval::InvalidVariantNameError => -> { Eval::InvalidVariantNameError.new('router', 'Fast One') },
@@ -44,7 +44,7 @@ module ActiveGenie
       Eval::UnknownListCheckError => -> { Eval::UnknownListCheckError.new('top_any') },
       Eval::UnknownModeError => -> { Eval::UnknownModeError.new('fast') },
       Eval::MissingGoldError => -> { Eval::MissingGoldError.new('router', 'refund_me') },
-      Eval::InvalidJsonlError => -> { Eval::InvalidJsonlError.new('evals/router/datasets.jsonl', 3, 'unexpected token') },
+      Eval::InvalidJsonlError => -> { Eval::InvalidJsonlError.new('evals/router/20260101000000_initial/cases.jsonl', 3, 'unexpected token') },
       Eval::JudgeConfigMissingError => -> { Eval::JudgeConfigMissingError.new('judge: { model }') },
       Eval::MalformedJudgeAnswerError => -> { Eval::MalformedJudgeAnswerError.new(model: 'j', kind: 'rubric', answer: {}) },
       Eval::InvalidLabelPassError => -> { Eval::InvalidLabelPassError.new('router', %w[c]) },
@@ -55,7 +55,10 @@ module ActiveGenie
       Eval::IncompleteRunError => -> { Eval::IncompleteRunError.new('router', replicate: 1, count: 2, example: 'a') },
       Eval::UnjudgedRunError => -> { Eval::UnjudgedRunError.new('router', replicate: 1, count: 2) },
       Eval::DirtyWorktreeError => -> { Eval::DirtyWorktreeError.new('router') },
-      Eval::JudgeProviderWithoutApiKeyError => -> { Eval::JudgeProviderWithoutApiKeyError.new('anthropic', %i[openai]) }
+      Eval::JudgeProviderWithoutApiKeyError => -> { Eval::JudgeProviderWithoutApiKeyError.new('anthropic', %i[openai]) },
+      Eval::FrozenCheckpointChangedError => -> { Eval::FrozenCheckpointChangedError.new('router/20260101000000_initial', %w[cases.jsonl]) },
+      Eval::InvalidCheckpointSlugError => -> { Eval::InvalidCheckpointSlugError.new('router', nil) },
+      Eval::UnknownCheckpointError => -> { Eval::UnknownCheckpointError.new('router', '2025', %w[20260101000000_initial]) }
     }.freeze
 
     def errors

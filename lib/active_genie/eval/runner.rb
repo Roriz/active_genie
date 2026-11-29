@@ -3,8 +3,8 @@
 module ActiveGenie
   module Eval
     # Runs the selected cases through the eval's `call` block and caches one JSON record per case under
-    # evals/<name>/runs/<system>-<code hash>/r<replicate>/<id>.json. Cached cases are never paid for
-    # twice; errored cases are retried on the next run.
+    # evals/<name>/<checkpoint>/runs/<system>-<code hash>/r<replicate>/<id>.json. Cached cases are never
+    # paid for twice, not even across checkpoints; errored cases are retried on the next run.
     class Runner
       USAGE_KEY = :active_genie_eval_usage
       DEFAULT_TOKENS = { 'input' => 3000, 'output' => 1000 }.freeze # per call, until a run has recorded usage
@@ -27,10 +27,15 @@ module ActiveGenie
       end
 
       def pending
-        items.reject do |item|
-          record = item.cached_record(record_path(item))
-          record && !record['error']
-        end
+        items.reject { |item| done?(item.cached_record(record_path(item))) || reusable(item) }
+      end
+
+      # The output another checkpoint of this eval already has for this case: same input, provider,
+      # model and code hash (eval.rb included, by content), from its runs or its baselines. A new
+      # checkpoint pays only for the cases it changed.
+      def reusable(item)
+        records = reuse_roots.lazy.map { |root| item.cached_record(File.join(root, "r#{replicate}", item.file)) }
+        records.find { |record| done?(record) }
       end
 
       # Rough cost and duration of the pending cases, from what earlier runs of this eval used. `seconds`
@@ -78,6 +83,7 @@ module ActiveGenie
       # `judge`: whether to call the (paid) judge too; the rake tasks pass it once the run is confirmed.
       def run!(judge: true)
         check_providers!(judge:)
+        adopt!
         todo = pending
         configure!
         if todo.empty?
@@ -120,6 +126,34 @@ module ActiveGenie
       end
 
       private
+
+      def done?(record) = record && !record['error']
+
+      # Copies the reusable outputs into this run, so the run (and a baseline saved from it) holds every
+      # case it reports on.
+      def adopt!
+        items.each do |item|
+          next if done?(item.cached_record(record_path(item)))
+
+          record = reusable(item)
+          Store.write_json(record_path(item), record) if record
+        end
+      end
+
+      # The folders where the other checkpoints of this eval keep outputs of this system and code, newest
+      # first, found once per runner. A run folder is named after the code hash; a baseline's BASE.json
+      # records it.
+      def reuse_roots
+        @reuse_roots ||= (Checkpoint.dirs(system.definition.name).reverse - [system.definition.dir]).flat_map do |dir|
+          base = File.join(dir, 'baselines', system.name)
+          [File.join(dir, 'runs', system.run_name), (base if baseline_hash(base) == system.code_hash)].compact
+        end
+      end
+
+      def baseline_hash(base)
+        file = File.join(base, 'BASE.json')
+        File.exist?(file) ? JSON.parse(File.read(file))['code_hash'] : nil
+      end
 
       # New cases whose gold can ask the judge, or cached ones still waiting for a verdict.
       def needs_judge?(todo)
@@ -181,7 +215,7 @@ module ActiveGenie
 
       def call(item, input, twin:, shared:)
         subject = system.definition.subject_for(item.variant)
-        raise MissingCallBlockError, system.definition.name unless subject
+        raise MissingCallBlockError, system.definition.ref unless subject
 
         context = Context.new(provider: system.provider, model: system.model, row: item.case, variant: item.variant,
                               twin:, shared:)
@@ -248,10 +282,10 @@ module ActiveGenie
 
       def calls_in(record) = record.key?('twin') ? 2 : 1
 
-      # Every cached record of this eval (runs and baselines, a variant's under its own folder), read once
-      # per runner.
+      # Every cached record of this eval, in any of its checkpoints (runs and baselines, a variant's under
+      # its own folder), read once per runner.
       def history
-        @history ||= Dir.glob(system.definition.path('{runs,baselines}', '*', 'r*', '**', '*.json'))
+        @history ||= Dir.glob(Eval.path(system.definition.name, '*', '{runs,baselines}', '*', 'r*', '**', '*.json'))
                         .reject { |f| File.basename(f) == 'manifest.json' }
                         .map { |f| JSON.parse(File.read(f)) }
       end

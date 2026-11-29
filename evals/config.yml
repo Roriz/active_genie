@@ -16,6 +16,9 @@ default_tokens_per_call: { input: 3000, output: 1000 }
 
 concurrency: 4
 
+# Checkpoints per eval before `active_genie:eval:check` warns; delete the oldest folders by hand.
+keep_checkpoints: 3
+
 # What every eval here depends on: the modules it measures and the code they share. The eval engine
 # (lib/active_genie/eval) and the rake tasks are left out, so changing them doesn't start fresh, paid runs.
 watch:

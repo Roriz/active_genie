@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# The <%= name %> eval: the code it runs and how each answer is graded. See evals/README.md.
+# The <%= name %> eval: the code it runs and how each answer is graded. This folder is one checkpoint
+# of it; see evals/README.md.
 #
 #   bin/rails active_genie:eval:check EVAL=<%= name %>        free: checks the data
 #   bin/rails active_genie:eval EVAL=<%= name %>              shows the cases and the cost, asks, runs
@@ -10,7 +11,7 @@ ActiveGenie::Eval.define '<%= name %>' do
   # or an ActiveGenie::Result). `context.provider` and `context.model` say what this run is for.
   call do |input, context|
     # <%= class_name %>.new(model: context.model).call(input['text'])
-    raise NotImplementedError, "call your feature from evals/<%= name %>/eval.rb (model: #{context.model})"
+    raise NotImplementedError, "call your feature from #{__FILE__} (model: #{context.model})"
   end
 
   # How each row's gold is checked: :fields, :band, :list, :rubric or :winner, or your own block:

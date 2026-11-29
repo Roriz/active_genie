@@ -32,6 +32,7 @@ Metrics/MethodLength:
   Exclude:
     - 'test/**/*'
     - 'evals/**/*'
+    - 'tasks/eval_sources/**/*'
     - 'lib/active_genie/eval/**/*'
     - 'lib/tasks/**/*'
 
@@ -41,6 +42,7 @@ Metrics/ClassLength:
   Exclude:
     - 'test/**/*'
     - 'evals/**/*'
+    - 'tasks/eval_sources/**/*'
     - 'lib/active_genie/eval/**/*'
 
 Metrics/ModuleLength:
@@ -49,6 +51,7 @@ Metrics/ModuleLength:
   Exclude:
     - 'test/**/*'
     - 'evals/**/*'
+    - 'tasks/eval_sources/**/*'
     - 'lib/active_genie/eval/**/*'
     - 'lib/tasks/eval.rake'
 
@@ -61,6 +64,7 @@ Metrics/AbcSize:
   Exclude:
     - 'test/**/*'
     - 'evals/**/*'
+    - 'tasks/eval_sources/**/*'
     - 'lib/active_genie/eval/**/*'
     - 'lib/tasks/eval.rake'
 
@@ -71,6 +75,7 @@ Metrics/CyclomaticComplexity:
   Exclude:
     - 'test/**/*'
     - 'evals/**/*'
+    - 'tasks/eval_sources/**/*'
     - 'lib/active_genie/eval/**/*'
     - 'lib/tasks/eval.rake'
 
@@ -78,6 +83,7 @@ Metrics/PerceivedComplexity:
   Exclude:
     - 'test/**/*'
     - 'evals/**/*'
+    - 'tasks/eval_sources/**/*'
     - 'lib/active_genie/eval/**/*'
     - 'lib/tasks/eval.rake'
 
@@ -100,5 +106,6 @@ Naming/MethodParameterName:
 Style/FormatStringToken:
   Exclude:
     - 'evals/**/*'
+    - 'tasks/eval_sources/**/*'
     - 'lib/active_genie/eval/**/*'
     - 'lib/tasks/eval.rake'

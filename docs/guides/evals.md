@@ -42,8 +42,9 @@ evals/
   README.md                   # the full guide: the loop, graders, labeling, good practices
   .gitignore                  # keeps runs/ out of git
   ticket_router/
-    eval.rb                   # what to call and how to grade it
-    datasets.jsonl            # example cases to replace with your own
+    20260101120000_initial/   # the eval's first checkpoint
+      eval.rb                 # what to call and how to grade it
+      cases.jsonl             # example cases to replace with your own
 ```
 
 Point `eval.rb` at your feature:
@@ -111,6 +112,24 @@ On the dev cases, it ends with a verdict:
    bin/rails active_genie:eval:save EVAL=ticket_router
    ```
 
+## Checkpoints
+
+A baseline only means something on the cases it ran on, so an eval's cases, labels and `eval.rb`
+live in checkpoints: `evals/<name>/<timestamp>_<slug>/`, named like Rails migrations.
+`EVAL=ticket_router` runs the newest one, and `EVAL=ticket_router/20260101120000` pins another.
+
+A checkpoint is a draft until its first baseline is saved, which freezes it:
+`active_genie:eval:check` fails if a frozen checkpoint's files change. To add cases or change the
+code, start a new checkpoint from the newest one:
+
+```shell
+bin/rails "active_genie:eval:checkpoint[ticket_router,more_refund_cases]"
+```
+
+The new checkpoint reuses the cached outputs of every case it didn't change, so it pays only for
+what is new. When an eval has more than `keep_checkpoints` (3 by default) checkpoints, the check warns
+and you delete the oldest folders by hand.
+
 ## Comparing versions and checking for bias
 
 - **Variants.** `variant(:v1) { ... }` and `variant(:v2) { ... }` in one eval run two prompts, models
@@ -126,9 +145,10 @@ On the dev cases, it ends with a verdict:
 ## Gold you can trust
 
 A gold answer you write alone is a guess. For drafted cases, give two labelers the cases without
-the answers (`active_genie:eval:blind`), record their answers, and let `active_genie:eval:label`
-compare them with your gold. A case runs only when both labelers agree with it, or after you settle
-the disagreement yourself.
+the answers (`active_genie:eval:blind`) and record their answers in the checkpoint's `labels.jsonl`.
+Each drafted case's status is computed from those answers whenever the eval is read, and
+`active_genie:eval:label` reports where they disagree with your gold. A case runs only when both
+labelers agree with it, or after you settle the disagreement yourself.
 
 ## Good practices
 
@@ -141,7 +161,7 @@ the disagreement yourself.
 - **Don't trust a change smaller than the MDE.** The report prints the smallest change your number of
   cases can detect.
 - **Never commit personal data.** Take cases from real traffic, but remove names, emails and secrets
-  before they go into `datasets.jsonl`.
+  before they go into `cases.jsonl`.
 
 The `evals/README.md` that the task writes covers every grader, the case format and labeling in
 detail.

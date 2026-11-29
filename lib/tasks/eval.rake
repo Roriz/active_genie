@@ -5,6 +5,7 @@
 #   rake active_genie:eval EVAL=<name>             the dev pool (MODE=full for every case, REPEAT=n)
 #
 # A run first shows the eval and what it would call, cost and take, then asks before spending.
+# EVAL=<name> is the eval's newest checkpoint; EVAL=<name>/<timestamp> (or the full folder name) pins one.
 Rake::Task.define_task(:environment) unless Rake::Task.task_defined?(:environment)
 
 module ActiveGenieEvalTasks
@@ -27,8 +28,8 @@ module ActiveGenieEvalTasks
     abort e.message
   end
 
-  def check!(name)
-    check = eval_lib::Check.new.run(only: name)
+  def check!(ref)
+    check = eval_lib::Check.new.run(only: ref)
     return if check.ok?
 
     puts check.report
@@ -38,7 +39,8 @@ module ActiveGenieEvalTasks
   # One eval's run, planned: what it would call before anything is asked.
   Planned = Struct.new(:definition, :system, :items, :runners, keyword_init: true)
 
-  # EVAL=<name>, EVAL=a,b or EVAL=all.
+  # EVAL=<name>, EVAL=a,b or EVAL=all (the newest checkpoint of every eval); any name can pin a
+  # checkpoint, as <name>/<timestamp>.
   def definitions
     names = ENV.fetch('EVAL') { abort "EVAL=<name> (or a,b or all) is required, one of: #{eval_lib.load!.keys.sort.join(', ')}" }
     return eval_lib.load!.values.sort_by(&:name) if names == 'all'
@@ -51,7 +53,7 @@ module ActiveGenieEvalTasks
   # suite (several evals) ends with one summary table.
   def run(mode, replicates: 1)
     definitions = self.definitions
-    definitions.each { |definition| check!(definition.name) }
+    definitions.each { |definition| check!(definition.ref) }
     plans = definitions.filter_map { |definition| plan(definition, mode, replicates) }
     abort "No #{mode} cases to run." if plans.empty?
     plans.flat_map(&:runners).each(&:check_providers!) # a provider without a key stops here, before the question
@@ -59,7 +61,7 @@ module ActiveGenieEvalTasks
     return unless confirmed?(plans.flat_map(&:runners))
 
     boards = plans.map do |planned|
-      puts "Running #{planned.definition.name}..." if plans.size > 1
+      puts "Running #{planned.definition.ref}..." if plans.size > 1
       planned.runners.each { |runner| runner.run!(judge: true) }
       puts
       report(planned.system, planned.items, mode, exit_on_stop: plans.size == 1)
@@ -72,7 +74,7 @@ module ActiveGenieEvalTasks
     items = eval_lib::Selection.call(definition, mode)
     overview = eval_lib::Overview.new(system:)
     if items.empty?
-      puts overview.report.to_text, '', "No #{mode} cases in #{definition.name} yet.", ''
+      puts overview.report.to_text, '', "No #{mode} cases in #{definition.ref} yet.", ''
       return
     end
 
@@ -88,11 +90,12 @@ module ActiveGenieEvalTasks
     pct = ->(v) { v.nil? ? '-' : format('%.1f%%', v * 100) }
     # `fields` is the share of fields right, next to the case rate, for the evals graded by fields.
     table = rows.map do |row|
-      [row[:name], row[:cases], pct.call(row[:rate]), pct.call(row[:fields]),
+      [row[:name], row[:checkpoint], row[:cases], pct.call(row[:rate]), pct.call(row[:fields]),
        row[:delta] ? format('%+.1f', row[:delta] * 100) : '-', mode == 'quick' ? row[:verdict] : '']
     end
     rates = rows.filter_map { |row| row[:rate] }
-    report = eval_lib::Report.new.heading("Summary (#{mode})").table(%w[eval cases rate fields delta verdict], table)
+    report = eval_lib::Report.new.heading("Summary (#{mode})")
+    report.table(%w[eval checkpoint cases rate fields delta verdict], table)
     report.line("mean of #{rates.size} rates: #{pct.call(rates.sum / rates.size)}") if rates.any?
     puts '', report.to_text
     exit 1 if mode == 'quick' && boards.any? { |b| b.verdict == 'STOP' }
@@ -137,16 +140,61 @@ module ActiveGenieEvalTasks
     board
   end
 
-  # With EVAL=<name>: that eval's size and diversity. Without: one line per eval.
+  # With EVAL=<name>: that checkpoint's size and diversity. Without: one line per eval, for its newest
+  # checkpoint.
   def status
     return puts eval_lib::Overview.new(system: eval_lib::System.from_env(definition)).report.to_text if ENV['EVAL']
 
     eval_lib.load!.each_value.sort_by(&:name).each do |definition|
       counts = eval_lib::Store.rows(definition).map { |r| "#{r['pool'] || '-'}/#{r['status'] || '-'}" }.tally
       system = eval_lib::System.from_env(definition)
+      state = eval_lib::Checkpoint.frozen?(definition.dir) ? 'frozen' : 'draft'
       saved = system.baseline_replicates.any? ? "baseline for #{system.name}" : "no baseline for #{system.name}"
-      puts format('%-28s %s; %s', definition.name, counts.sort.map { |k, n| "#{k} #{n}" }.join(', '), saved)
+      puts format('%-28s %s (%s): %s; %s', definition.name, definition.checkpoint, state,
+                  counts.sort.map { |k, n| "#{k} #{n}" }.join(', '), saved)
     end
+  end
+
+  # Promotes the full run to the checkpoint's baseline, which freezes it. Rows still waiting for labels
+  # are left out of it, and from then on only a new checkpoint can label them, so they are listed.
+  def save
+    definition = self.definition
+    system = eval_lib::System.from_env(definition)
+    saved_by = ENV['BY'] || eval_lib.git('config', 'user.name')
+    items = eval_lib::Selection.call(definition, 'full')
+    waiting = eval_lib::Baseline.save!(system, items, saved_by:, force: ENV['FORCE'] == '1')
+    puts "Saved the baseline of #{definition.ref} for #{system.name}. The checkpoint is frozen now."
+    return if waiting.empty?
+
+    puts "WARN  #{waiting.size} row(s) still wait for labels and are left out of this baseline: " \
+         "#{waiting.map { |r| "#{r['id']} (#{r['status']})" }.join(', ')}",
+         '      To label them, start a new checkpoint: ' \
+         "rake \"active_genie:eval:checkpoint[#{definition.name},labeled]\""
+  end
+
+  # Copies the newest checkpoint of an eval into a new draft and prints what differs (nothing yet).
+  def checkpoint(name, slug)
+    dir = eval_lib::Checkpoint.create!(name.to_s, slug)
+    puts "  create  #{dir.delete_prefix("#{eval_lib.app_root}/")}/",
+         *eval_lib::Checkpoint.diff(dir).map { |line| "  #{line}" },
+         'Edit it, then `rake active_genie:eval:check` shows the diff against the checkpoint before it.'
+  end
+
+  # Compares the blind passes with the gold. Statuses are computed every time a checkpoint is read, so
+  # this only reports them, with the fields that wait for a person.
+  def label
+    definition = self.definition
+    raise eval_lib::CustomGraderLabelingError, definition.ref if definition.custom_grader?
+
+    result = eval_lib::Labeling.statuses(definition)
+    waiting = result.count('draft').positive? ? ", #{result.count('draft')} still waiting for a blind pass" : ''
+    dropped = result.count('dropped').positive? ? ", #{result.count('dropped')} dropped as unclear" : ''
+    puts "#{definition.ref}: #{result.count('confirmed')} confirmed, #{result.count('queued')} waiting for a " \
+         "decision#{dropped}#{waiting}"
+    result.queue.each do |q|
+      puts "  #{q['id']}.#{q['field']}: gold #{JSON.generate(q['gold'])} | A #{q['pass_a'].inspect} | B #{q['pass_b'].inspect}"
+    end
+    puts 'Settle a queued row: edit its gold if needed and set "status": "decided".' if result.count('queued').positive?
   end
 end
 
@@ -160,14 +208,24 @@ namespace :active_genie do
   end
 
   namespace :eval do
-    desc 'Free: check evals/config.yml and every eval, datasets.jsonl and gold.jsonl. EVAL=<name> for one'
+    desc 'Free: check evals/config.yml, the checkpoints, and each eval.rb, cases.jsonl and labels.jsonl. ' \
+         'EVAL=<name> for one'
     task check: :environment do
       check = ActiveGenieEvalTasks.eval_lib::Check.new.run(only: ENV.fetch('EVAL', nil))
       puts check.report
       exit 1 unless check.ok?
     end
 
-    desc 'Free: cases per eval and which baselines exist; EVAL=<name> for its size and diversity'
+    desc 'Free: start a new draft checkpoint of an eval from its newest one. ' \
+         'Usage: active_genie:eval:checkpoint[name,slug]'
+    task :checkpoint, %i[name slug] => :environment do |_t, args|
+      name = args[:name] || ENV.fetch('EVAL') do
+        abort 'Usage: rake "active_genie:eval:checkpoint[ticket_router,more_refunds]"'
+      end
+      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.checkpoint(name, args[:slug]) }
+    end
+
+    desc 'Free: each eval\'s newest checkpoint, its cases and baselines; EVAL=<name> for its size and diversity'
     task status: :environment do
       ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.status }
     end
@@ -192,16 +250,9 @@ namespace :active_genie do
       end
     end
 
-    desc 'Free: promote the complete full run of EVAL=<name> to its committed baseline. BY=name'
+    desc 'Free: promote the complete full run of EVAL=<name> to its baseline, which freezes the checkpoint. BY=name'
     task save: :environment do
-      ActiveGenieEvalTasks.guard do
-        lib = ActiveGenieEvalTasks.eval_lib
-        definition = ActiveGenieEvalTasks.definition
-        system = lib::System.from_env(definition)
-        saved_by = ENV['BY'] || lib.git('config', 'user.name')
-        lib::Baseline.save!(system, lib::Selection.call(definition, 'full'), saved_by:, force: ENV['FORCE'] == '1')
-        puts "Saved the baseline of #{definition.name} for #{system.name}."
-      end
+      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.save }
     end
 
     desc 'Free: print the drafts of EVAL=<name> without their gold, for a blind labeler'
@@ -214,19 +265,9 @@ namespace :active_genie do
       end
     end
 
-    desc 'Free: compare the blind labels of EVAL=<name> with the gold and write each draft\'s status'
+    desc 'Free: report how the blind labels of EVAL=<name> compare with the gold, and what waits for a decision'
     task label: :environment do
-      ActiveGenieEvalTasks.guard do
-        definition = ActiveGenieEvalTasks.definition
-        result = ActiveGenieEvalTasks.eval_lib::Labeling.merge(definition)
-        waiting = result[:draft].positive? ? ", #{result[:draft]} still waiting for a blind pass" : ''
-        dropped = result[:dropped].positive? ? ", #{result[:dropped]} dropped as unclear" : ''
-        puts "#{definition.name}: #{result[:confirmed]} confirmed, #{result[:queued]} waiting for a decision#{dropped}#{waiting}"
-        result[:queue].each do |q|
-          puts "  #{q['id']}.#{q['field']}: gold #{JSON.generate(q['gold'])} | A #{q['pass_a'].inspect} | B #{q['pass_b'].inspect}"
-        end
-        puts 'Settle a queued row: edit its gold if needed and set "status": "decided".' if result[:queued].positive?
-      end
+      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.label }
     end
   end
 end
