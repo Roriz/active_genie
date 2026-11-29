@@ -61,6 +61,19 @@ class AppEvalCheckpointTest < Minitest::Test
     assert_includes error.message, "checkpoints: #{FIRST}, #{SECOND}"
   end
 
+  def test_a_broken_eval_rb_in_an_older_checkpoint_does_not_break_the_newest
+    write_checkpoint(FIRST, rows, source: "ActiveGenie::Eval.define('router') do\n  call { |input|\n")
+    write_checkpoint(SECOND, rows)
+    check = Eval::Check.new.run
+
+    assert_predicate check, :ok?, check.report
+    assert_equal SECOND, Eval.fetch('router').checkpoint
+    run_full
+
+    assert_equal 3, self.class.calls, 'the newest checkpoint runs'
+    assert_raises(SyntaxError) { Eval.fetch("router/#{FIRST}") } # only a pin loads the old eval.rb
+  end
+
   def test_a_baseline_freezes_the_checkpoint_and_an_edit_fails_the_check
     write_checkpoint(FIRST, rows)
     run_full

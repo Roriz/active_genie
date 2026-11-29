@@ -12,8 +12,8 @@ module ActiveGenie
       FIX = <<~FIX
         Put the define block in a checkpoint of the eval, such as
         evals/%<folder>s/20260101000000_initial/eval.rb (`rake "active_genie:eval:new[%<folder>s]"` writes
-        one). The rake tasks load every evals/*/*/eval.rb through ActiveGenie::Eval.load!, so don't
-        require or load that file yourself.
+        one). The rake tasks load the newest evals/<name>/*/eval.rb of each eval through
+        ActiveGenie::Eval.load!, so don't require or load that file yourself.
       FIX
 
       def initialize(name)

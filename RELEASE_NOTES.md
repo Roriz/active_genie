@@ -101,7 +101,9 @@
   - **Selection.** `EVAL=<name>` (and `EVAL=all`) runs each eval's newest checkpoint;
     `EVAL=<name>/<checkpoint>`, or `<name>/<timestamp>`, pins one. A pin that doesn't exist raises
     `Eval::UnknownCheckpointError` (`AG-E229`). Reports, `status` and the suite summary name the
-    checkpoint.
+    checkpoint. Only the newest checkpoint's `eval.rb` (or the pinned one's) is loaded, so a broken
+    `eval.rb` in an old checkpoint doesn't break the eval. The checks that cover every checkpoint
+    read and hash its files instead. `Eval.checkpoints` is gone.
   - **Freezing.** `active_genie:eval:save` freezes the checkpoint: `BASE.json` records the checkpoint
     and a SHA-256 of its `eval.rb`, `cases.jsonl` and `labels.jsonl`. `active_genie:eval:check` (and so
     every run) fails, and `save` refuses, once a frozen checkpoint's files change, with
