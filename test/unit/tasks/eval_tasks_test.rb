@@ -38,6 +38,16 @@ class EvalTasksTest < Minitest::Test
     %w[status label].each { |task| refute EvalTasks::APPLICATION.lookup("active_genie:eval:#{task}") }
   end
 
+  def test_save_skips_already_cached_replicate_without_printing_nothing_to_run
+    write_router([{ 'id' => 'refund_me', 'pool' => 'dev', 'input' => { 'text' => 'refund me' }, 'gold' => intent('refund') }])
+    run_router
+
+    out, = with_env('EVAL' => 'router', 'YES' => '1', 'FORCE' => '1') { capture_io { EvalTasks.invoke('save') } }
+
+    assert_includes out, 'Saved the baseline of router'
+    refute_includes out, 'Nothing to run: every selected case is cached.'
+  end
+
   def test_check_prints_each_eval_then_the_checks
     write_router([{ 'id' => 'refund_me', 'pool' => 'dev', 'input' => { 'text' => 'refund me' } },
                   { 'id' => 'where_is_it', 'pool' => 'test', 'input' => { 'text' => 'where is it' }, 'gold' => intent('delivery') }])

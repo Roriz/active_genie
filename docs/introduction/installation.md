@@ -82,10 +82,7 @@ Then generate the initializer:
 bundle exec rake active_genie:install
 ```
 
-This writes `config/initializers/active_genie.rb`. Because the task assumes that directory already exists, it only works in a Rails application. Everywhere else, put your configuration block wherever you boot the application.
-
-> [!NOTE]
-> The generated file is a commented template. A few of the examples in it refer to settings that no longer exist, so check [Configuration](/reference/config) for what the current version actually supports.
+This writes `config/initializers/active_genie.rb` if it does not already exist (existing files are skipped). Because the task assumes a Rails app layout, everywhere else you can put your configuration block wherever you boot the application.
 
 ## Verify
 

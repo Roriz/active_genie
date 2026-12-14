@@ -109,7 +109,7 @@ module ActiveGenie
       def summary
         report = Report.new.heading('Results')
         n = @current.rows.size
-        return report.line('no case has an output for this code yet') if n.zero?
+        return report.line(empty_summary_line) if n.zero?
 
         return report.concat(variant_summary) if variants?
 
@@ -119,6 +119,13 @@ module ActiveGenie
               .line("smallest change this many cases can reliably detect (MDE): ~#{pct([Stats.mde(rate, n), 1.0].min)}")
         report.line(delta_line) if @baseline
         report.concat(fields_right).concat(scores)
+      end
+
+      def empty_summary_line
+        ran = @items.reject(&:gold).count { |item| item.cached_record(File.join(@system.run_dir, item.file)) }
+        return 'no case has an output for this code yet' if ran.zero?
+
+        "no graded cases yet (#{ran} case(s) ran without a gold; label them or run eval:accept)"
       end
 
       # Each variant's rate, then every pair of variants on the cases both ran: how often each one passes

@@ -73,11 +73,9 @@ module ActiveGenie
       private
 
       def title
-        git = @system.git
-        model = [@system.provider, @system.model].compact.join('/')
         state = Checkpoint.frozen?(@definition.dir) ? 'frozen' : 'draft'
-        ["#{@definition.ref} (#{state})", model.empty? ? 'default model' : model, "code #{@system.code_hash[0, 8]}",
-         "#{git['branch']} #{git['sha'].to_s[0, 8]}#{' (uncommitted changes)' if git['dirty']}"].join(' · ')
+        ["#{@definition.ref} (#{state})", @system.model_label, "code #{@system.code_hash[0, 8]}",
+         "#{@system.git_ref}#{' (uncommitted changes)' if @system.git['dirty']}"].join(' · ')
       end
 
       def case_rows

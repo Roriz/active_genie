@@ -62,7 +62,9 @@ module ActiveGenieEvalTasks
 
     boards = plans.map do |planned|
       puts "Running #{planned.definition.ref}..." if plans.size > 1
-      planned.runners.each { |runner| runner.run!(judge: true) }
+      runners = planned.runners
+      to_run = runners.size > 1 ? runners.select { |r| r.pending.any? || r.unjudged.any? } : runners
+      (to_run.empty? ? [runners.first] : to_run).each { |runner| runner.run!(judge: true) }
       puts
       report(planned.system, planned.items, mode, exit_on_stop: plans.size == 1)
     end
@@ -200,7 +202,7 @@ module ActiveGenieEvalTasks
          'This runs what is missing, then saves:', '', plan, ''
     return false unless confirmed?(runners)
 
-    runners.each { |runner| runner.run!(judge: true) }
+    runners.select { |r| r.pending.any? || r.unjudged.any? }.each { |runner| runner.run!(judge: true) }
     true
   end
 
