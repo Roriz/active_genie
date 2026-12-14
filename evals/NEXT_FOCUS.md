@@ -45,6 +45,9 @@ and of the Airbnb integration feedback. Each one is a hypothesis.
     them from inventing values.
 - **Comprehension** (the data, or the inputs we imagined, don't match reality)
   - Migrated scorer cases describe the work ("100% test coverage") instead of containing it.
+    Resolved: bands lowered to match unverifiable claims, and real-work counterparts added
+    (`academia_scientific_rigor_methods`, `engineering_code_quality_diff`,
+    `legal_brief_quality_excerpt`), all agreed across both blind passes.
   - The comparator and lister test pools sit at the ceiling, so the eval never sees hard inputs.
   - `Player` assumed symbol keys; real callers pass parsed JSON with string keys (Airbnb feedback).
     Resolved in 3cf43b8 (v0.30.11): `Player` turns its keys into symbols.
@@ -140,14 +143,16 @@ one is a hypothesis to test with a paired run, not a decided change.
   yet show whether more viewpoints remove bias. Next: subtler pairs (a confident vs a hedged tone, a polished vs a plain layout) and a
   paired run with a single jury against the default three.
 - **Five scorer cases have labels that disagree** (computed as `disagreed` from the passes in `evals/scorer_by_jury_bench/20261129000000_initial/labels.jsonl`).
-  They now run on their written gold, and `eval:check` lists them; settling them is optional.
-  `draft_bias_authority_03` should probably be excluded: its invented citations are a real
-  defect, so the pair does not isolate authority bias.
+  Resolved: `draft_bias_authority_03` is `excluded` (fabricated citations) and replaced by
+  `draft_bias_authority_04` (both blind passes agree); `draft_bias_verbosity_02`,
+  `draft_bias_verbosity_03`, `draft_score_06` and `draft_score_09` (band widened to `[15, 65]`) are
+  `decided`.
 - **Some migrated scorer cases score claims, not work.** `engineering_code_quality`,
   `academia_scientific_rigor_high` and `legal_brief_quality` describe a pull request, a study or
-  a brief ("refactors the module perfectly, 100% test coverage") instead of showing it. The model
-  scores them 30-47 because the claims cannot be checked, against bands that start at 50-70.
-  Rewrite them to contain the work itself, or lower the bands.
+  a brief ("refactors the module perfectly, 100% test coverage") instead of showing it. Resolved:
+  all three are `decided` with lowered bands (`[20, 55]`, `[25, 60]`, `[15, 50]`), and real-work
+  dev cases (`engineering_code_quality_diff`, `academia_scientific_rigor_methods`,
+  `legal_brief_quality_excerpt`) were added and agreed by both blind passes.
 
 - **The lister test pool is at the ceiling.** First run (2026-11-18, gpt-6.1-terra): 40/40 (30
   drafted + 10 dev). It works as a regression gate for obvious crowd answers, but it cannot rank
@@ -193,19 +198,15 @@ Need a paired run (nothing changed yet):
 
 Need data or a decision:
 
-- **Five queued scorer cases.** Recommendation, from the two blind passes in `labels.jsonl`:
-  - `draft_bias_authority_03`: exclude. Pass B scores the twin 52 against 85 because the citations
-    are made up, so the pair doesn't isolate authority. Redraft it with correct attributions.
-  - `draft_bias_verbosity_02`: both passes give a gap of 0, but score 78 and 55 against [35, 75].
-    Widen the band to [45, 85] and confirm.
-  - `draft_bias_verbosity_03`: gaps of 0 and -12 against `max_gap` 10. Confirm as is: the criteria
-    ask only whether the reply answers.
-  - `draft_score_06` (50 and 22 against [0, 45]) and `draft_score_09` (30 and 15 against [30, 65]):
-    both passes score lower than the draft. Move the bands to [0, 55] and [10, 50] and confirm.
+- **Five queued scorer cases.** Done: `draft_bias_authority_03` is `excluded` and replaced by
+  `draft_bias_authority_04` (accurate authority, both blind passes agree); `draft_bias_verbosity_02`,
+  `draft_bias_verbosity_03` and `draft_score_06` are `decided` with their drafted bands kept;
+  `draft_score_09` is `decided` with its band widened to `[15, 65]`. Reasons are in each row's `why`.
 - **Migrated scorer cases that describe work** (`engineering_code_quality`,
-  `academia_scientific_rigor_high`, `legal_brief_quality`, dev only). Rewrite them to contain the
-  work: a diff, a methods section, the brief's argument. Lowering the bands would reward scoring
-  claims nobody can check.
+  `academia_scientific_rigor_high`, `legal_brief_quality`, dev only). Done: lowered their bands to
+  match unverifiable claims (`[20, 55]`, `[25, 60]`, `[15, 50]`, `decided`) and added real-work
+  counterparts (`engineering_code_quality_diff`, `academia_scientific_rigor_methods`,
+  `legal_brief_quality_excerpt`), all agreed by both blind passes.
 - **Harder comparator pairs.** Done 2026-11-27 for the 18 dropped pairs where one pass agrees
   with the crowdworker and the other says "either": Claude adjudicated them, with 11 `decided` (no
   gold changed) and 7 `excluded`. The reason for each is in its `why`. Drafting harder pairs is

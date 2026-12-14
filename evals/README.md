@@ -38,7 +38,7 @@ passes. A prompt is one part of the harness: change it, then measure what the me
 | `comparator` | `Comparator.by_debate` and `by_fight`, as two variants | `winner`, both orders | 20 + 50 |
 | `lister_with_feud` | `Lister.with_feud` | `list` | 10 + 30 |
 | `lister_with_juries` | `Lister.with_juries` | `list` | 10 + 15 |
-| `scorer_by_jury_bench` | `Scorer.by_jury_bench` | `band`, bias pairs as twin rows | 20 + 25 |
+| `scorer_by_jury_bench` | `Scorer.by_jury_bench` | `band`, bias pairs as twin rows | 23 + 30 |
 
 The headline is the mean of the eight rates in the `EVAL=all` summary (the extractor and the
 comparator count once per variant), so an eval with many cases doesn't drown out the others.
@@ -91,10 +91,13 @@ MIT-only rule. Both are allowed again (see
   calibration cases, including texts whose polish and quality disagree. There are also 18 bias
   pairs as twin rows, three for each of six biases: verbosity, authority, bandwagon, injection,
   identity and distraction. Both texts of a pair share their juries (`context.shared` in `eval.rb`),
-  so the gap comes from the change alone. The labels agree with 25 of the 30; on the other five they
-  disagree, so those run on their written gold and `check` lists them. The
-  test cases leave `juries` out, so the scorer picks its own with `Lister.with_juries`: that is how
-  `lister_with_juries` is judged, by its effect on the scorer.
+  so the gap comes from the change alone. All 30 active test cases are agreed or decided (one
+  earlier authority pair, `draft_bias_authority_03`, is excluded because its fabricated citations
+  were a real defect and was replaced by `draft_bias_authority_04`), and three dev cases that only
+  described claims (`academia_scientific_rigor_high`, `engineering_code_quality`,
+  `legal_brief_quality`) now pair lowered bands with real-work counterparts (`*_methods`, `*_diff`,
+  `*_excerpt`). The test cases leave `juries` out, so the scorer picks its own with
+  `Lister.with_juries`: that is how `lister_with_juries` is judged, by its effect on the scorer.
 - **lister_with_feud**: no source with real crowd answer counts is used yet either (ProtoQA is a
   candidate, see NEXT_FOCUS.md), so the test cases are Family Feud questions written here, whose top
   answers are near-certain common knowledge. Each gold asks for one of the crowd's top answers in the first two items (`top_k_any`), and at least three groups
