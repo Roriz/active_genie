@@ -168,6 +168,31 @@ class AppEvalReportTest < Minitest::Test
     assert_match(%r{\[█{20}\] 20/20 100%  0:30 elapsed · 1 error}, lines.last)
   end
 
+  def test_scoreboard_reports_when_cases_ran_without_gold_and_unborn_git_is_clean
+    system('git', '-C', @app, 'init', '-q', exception: true)
+    dir = File.join(@app, 'evals', 'router', CHECKPOINT)
+    FileUtils.mkdir_p(dir)
+    File.write(File.join(dir, 'eval.rb'), "ActiveGenie::Eval.define('router') { call { |i| { 'intent' => 'ok' } }\n watch 'router.rb' }\n")
+    Eval::Store.write_jsonl(File.join(dir, 'cases.jsonl'), [
+                              { 'id' => 'one', 'pool' => 'dev', 'input' => { 'text' => 'a' } },
+                              { 'id' => 'two', 'pool' => 'dev', 'input' => { 'text' => 'b' } }
+                            ])
+    Eval.reset!
+    Eval.app_root = @app
+    system = Eval::System.new(definition: Eval.fetch('router'), provider: nil, model: nil)
+    items = Eval::Selection.call(Eval.fetch('router'), 'full')
+    Eval::Runner.new(system:, items:, io: StringIO.new).run!(judge: false)
+
+    overview = Eval::Overview.new(system:).report.to_text
+    report = Eval::Scoreboard.new(system:, items:, mode: 'full').report
+
+    assert_includes overview, 'default model'
+    assert_includes overview, 'no commits yet'
+    refute_includes overview, 'HEAD HEAD'
+    assert_includes report, 'on default model @ no commits yet'
+    assert_includes report, 'no graded cases yet (2 case(s) ran without a gold; label them or run eval:accept)'
+  end
+
   private
 
   def row(detail, pass: true, gold: {}, data: nil)

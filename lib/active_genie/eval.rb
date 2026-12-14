@@ -122,7 +122,8 @@ module ActiveGenie
       end
 
       def git(*args)
-        IO.popen(['git', '-C', app_root, *args], err: File::NULL, &:read).to_s.strip
+        out = IO.popen(['git', '-C', app_root, *args], err: File::NULL, &:read).to_s.strip
+        Process.last_status&.success? ? out : ''
       rescue SystemCallError
         ''
       end

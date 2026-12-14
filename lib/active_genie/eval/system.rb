@@ -70,11 +70,18 @@ module ActiveGenie
         end
       end
 
+      def model_label
+        [provider, model].compact.join('/').then { |label| label.empty? ? 'default model' : label }
+      end
+
+      def git_ref
+        ref = [git['branch'], git['sha'].to_s[0, 8]].reject(&:empty?).join(' ')
+        ref.empty? ? 'no commits yet' : ref
+      end
+
       def describe
         dirty = git['dirty'] ? ', watched files have uncommitted changes' : ''
-        sha = git['sha'].to_s[0, 8]
-        "#{definition.ref} on #{provider || 'default provider'}/#{model || 'default model'} @ #{git['branch']} #{sha} " \
-          "(code #{code_hash[0, 8]}#{dirty})"
+        "#{definition.ref} on #{model_label} @ #{git_ref} (code #{code_hash[0, 8]}#{dirty})"
       end
 
       private
