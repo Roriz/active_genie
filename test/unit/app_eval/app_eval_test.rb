@@ -349,6 +349,34 @@ class AppEvalTest < Minitest::Test
     assert_nil runner([]).estimate['usd'], 'a price list left empty reads as no price'
   end
 
+  def test_check_needs_feud_clusters_and_the_report_shows_the_mean_feud_score
+    feud = lambda do |id, **settings|
+      check = { 'type' => 'feud_score', 'k' => 2, 'min' => 0.5,
+                'clusters' => [{ 'answers' => ['dog'], 'count' => 6 }, { 'answers' => ['cat'], 'count' => 4 }] }
+      { 'id' => id, 'pool' => 'dev', 'input' => { 'theme' => id }, 'gold' => { 'checks' => [check.merge(settings)] } }
+    end
+    write_eval('pets', "ActiveGenie::Eval.define('pets') { call { |i| i['theme'] == 'both' ? %w[Dog Cat] : %w[Cat] }\n " \
+                       "grader :list\n watch 'router.rb' }\n")
+    write_dataset('pets', [feud.call('both'), feud.call('cat_only'), feud.call('none', 'clusters' => []),
+                           feud.call('no_count', 'clusters' => [{ 'answers' => ['dog'] }]),
+                           feud.call('percent', 'min' => 50)])
+    errors = Eval::Check.new.run.errors.join("\n")
+
+    assert_match %r{pets/none: feud_score needs clusters: a non-empty list}, errors
+    assert_match %r{pets/no_count: feud_score cluster 0 needs only answers .* and a count > 0}, errors
+    assert_match %r{pets/percent: feud_score needs a min above 0 and at most 1}, errors
+    refute_match %r{pets/(both|cat_only):}, errors
+
+    write_dataset('pets', [feud.call('both'), feud.call('cat_only')])
+    pets = Eval.fetch('pets')
+    items = Eval::Selection.call(pets, 'quick')
+    system = Eval::System.new(definition: pets, provider: nil, model: nil)
+    Eval::Runner.new(system:, items:, io: @io).run!(judge: false)
+
+    assert_match(/mean feud score: 0\.700 over 2 cases/, Eval::Scoreboard.new(system:, items:, mode: 'quick').report,
+                 'both earn 10 of 10, cat only 4 of 10')
+  end
+
   private
 
   def router = Eval.fetch('router')
