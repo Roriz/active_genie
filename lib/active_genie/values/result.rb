@@ -10,8 +10,8 @@ module ActiveGenie
       @metadata = metadata
     end
 
-    def explanation
-      @reasoning
+    def ==(other)
+      other.is_a?(self.class) && to_h == other.to_h
     end
 
     def to_h
@@ -19,7 +19,7 @@ module ActiveGenie
     end
 
     def to_s
-      to_h.to_s
+      @data.to_s
     end
 
     def to_json(...)

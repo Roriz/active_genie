@@ -23,5 +23,5 @@ keep_checkpoints: 3
 # (lib/active_genie/eval) and the rake tasks are left out, so changing them doesn't start fresh, paid runs.
 watch:
   - lib/active_genie.rb
-  - lib/active_genie/{configuration,logger}.rb
+  - lib/active_genie/{base_module,configuration,logger}.rb
   - lib/active_genie/{comparator,configs,errors,extractor,lister,providers,ranker,scorer,utils,values}{.rb,/**/*}
