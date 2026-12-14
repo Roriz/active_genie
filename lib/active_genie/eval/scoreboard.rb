@@ -198,13 +198,14 @@ module ActiveGenie
                         "#{interval(Stats.bootstrap_ci(clusters:))} (CI resamples whole cases)")
       end
 
-      # Mean score for band and rubric graders.
+      # Mean score for band and rubric graders, and mean feud score for a list gold with `feud_score`.
       def scores(rows = @current.rows, variant = nil)
-        values = rows.map { |r| r.grade.detail['score'] }.grep(Numeric)
-        return Report.new if values.empty?
-
-        Report.new.line(format('%smean score: %.1f over %d cases', variant ? "#{variant}: " : '', Stats.mean(values),
-                               values.size))
+        prefix = variant ? "#{variant}: " : ''
+        { 'score' => '%smean score: %.1f over %d cases',
+          'feud_score' => '%smean feud score: %.3f over %d cases' }.each_with_object(Report.new) do |(key, fmt), report|
+          values = rows.map { |r| r.grade.detail[key] }.grep(Numeric)
+          report.line(format(fmt, prefix, Stats.mean(values), values.size)) if values.any?
+        end
       end
 
       # Share of cases whose pass/fail differs between replicates of the same code.

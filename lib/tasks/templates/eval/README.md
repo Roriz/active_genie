@@ -317,8 +317,9 @@ compares it with `reference`, a plain-words version of the gold.
 
 A term matches where a word starts: "rain" matches "Rainy day", not "train". The types:
 `top_k_any` (one of the first `k` items matches), `bottom_k_none` (none of the last `k` does),
-`any_item`, `no_item`, `min_items` and `max_items` (`n` items at least or at most), and `min_groups`
-(at least `min` groups filled, each by a different item).
+`any_item`, `no_item`, `min_items` and `max_items` (`n` items at least or at most), `min_groups`
+(at least `min` groups filled, each by a different item), and `feud_score` (the first `k` items
+earn at least `min` of the crowd count of the `k` biggest answer `clusters`).
 
 **`winner`: a pick between two.** `{"winner": "a"}`, `"b"` or `"either"`. The output is the side
 picked, or `{"ab": side, "ba": side}` when your code runs both orders (judges often favor a

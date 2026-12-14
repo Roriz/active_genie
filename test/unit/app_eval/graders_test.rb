@@ -119,6 +119,48 @@ class AppEvalGradersTest < Minitest::Test
     refute Graders::List.pass?(three, ['Ice cream', 'Ice cubes'])
   end
 
+  # A crowd of 104: the five biggest clusters hold 100, so a score is points / 100.
+  PETS = [{ 'answers' => %w[dog puppy], 'count' => 40 }, { 'answers' => %w[cat kitten], 'count' => 30 },
+          { 'answers' => %w[fish goldfish], 'count' => 14 }, { 'answers' => %w[bird parrot], 'count' => 10 },
+          { 'answers' => ['hamster'], 'count' => 6 }, { 'answers' => ['snake'], 'count' => 4 }].freeze
+
+  def feud(items, min: 0.5)
+    gold = { 'checks' => [{ 'type' => 'feud_score', 'k' => 5, 'min' => min, 'clusters' => PETS }] }
+    grade('list', gold, output(items))
+  end
+
+  def test_feud_score_a_perfect_board_scores_one
+    result = feud(%w[Dogs Cats Goldfish Parrots Hamsters])
+
+    assert result.pass
+    assert_in_delta 1.0, result.detail['feud_score']
+    assert_equal({ 'feud_score' => true }, result.detail['checks'])
+  end
+
+  def test_feud_score_a_partial_board_earns_the_counts_it_matched
+    assert_in_delta 0.58, feud(%w[Dog Lizard Fish Rabbit Snake]).detail['feud_score'], 0.001, 'dog 40 + fish 14 + snake 4'
+    assert_in_delta 0.0, feud(%w[Lizard Rabbit]).detail['feud_score']
+  end
+
+  def test_feud_score_counts_a_cluster_once
+    assert_in_delta 0.7, feud(%w[Dog Puppy Kitten]).detail['feud_score'], 0.001, 'puppy is dog again: 40 + 30'
+    assert_in_delta 0.7, feud(['Dog or cat', 'Cat']).detail['feud_score'], 0.001,
+                    'an item takes its biggest open cluster, so the next one can still take cat'
+  end
+
+  def test_feud_score_reads_only_the_first_five_items
+    result = feud(%w[Lizard Rabbit Ferret Turtle Horse Dog Cat])
+
+    assert_in_delta 0.0, result.detail['feud_score']
+    refute result.pass
+  end
+
+  def test_feud_score_passes_at_its_min
+    assert feud(%w[Cat Fish Hamster]).pass, '30 + 14 + 6 is exactly half'
+    refute feud(%w[Cat Fish Snake]).pass, '30 + 14 + 4 is just under'
+    refute feud(%w[Cat Fish Hamster], min: 0.51).pass
+  end
+
   def test_band_is_inclusive
     assert grade('band', { 'band' => [60, 100] }, output(60)).pass
     refute grade('band', { 'band' => [60, 100] }, output(59.9)).pass

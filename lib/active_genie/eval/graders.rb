@@ -197,14 +197,17 @@ module ActiveGenie
       module List
         CHECKS = { 'top_k_any' => %w[k any_of], 'bottom_k_none' => %w[k any_of], 'min_groups' => %w[min groups],
                    'any_item' => %w[any_of], 'no_item' => %w[any_of], 'min_items' => %w[n],
-                   'max_items' => %w[n] }.freeze
+                   'max_items' => %w[n], 'feud_score' => %w[k min clusters] }.freeze
 
         module_function
 
         def grade(gold, output)
           items = items(output)
           results = results(gold, items)
-          Grade.new(pass: results.all?(&:last), detail: { 'checks' => named(results), 'items' => items.size })
+          detail = { 'checks' => named(results), 'items' => items.size }
+          feud = gold.fetch('checks').find { |check| check['type'] == 'feud_score' }
+          detail['feud_score'] = feud_score(feud, items).round(3) if feud
+          Grade.new(pass: results.all?(&:last), detail:)
         end
 
         def pass?(gold, list) = results(gold, items(list)).all?(&:last)
@@ -238,8 +241,29 @@ module ActiveGenie
           when 'no_item' then items.none?(&hit)
           when 'min_items' then items.size >= check.fetch('n')
           when 'max_items' then items.size <= check.fetch('n')
+          when 'feud_score' then feud_score(check, items) >= check.fetch('min')
           else raise UnknownListCheckError, check['type']
           end
+        end
+
+        # Family Feud points, as a share of the best board: each of the first `k` items earns the crowd
+        # count of the biggest cluster it matches (any of the cluster's answers, as `any_item` matches)
+        # that no earlier item took, then the total is divided by the counts of the `k` biggest clusters.
+        def feud_score(check, items)
+          clusters = check.fetch('clusters').sort_by { |cluster| -cluster.fetch('count') }
+          best = clusters.first(check.fetch('k')).sum { |cluster| cluster['count'] }
+          raise Error, 'feud_score needs clusters with counts' unless best.positive?
+
+          patterns = clusters.map { |cluster| pattern(cluster.fetch('answers')) }
+          taken = Set.new
+          points = items.first(check.fetch('k')).sum do |item|
+            hit = clusters.each_index.find { |i| !taken.include?(i) && item.match?(patterns[i]) }
+            next 0 unless hit
+
+            taken << hit
+            clusters[hit]['count']
+          end
+          points.to_f / best
         end
 
         # At least `min` of the `groups` (each a list of synonyms) are filled, each by a different item.

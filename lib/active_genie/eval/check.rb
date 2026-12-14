@@ -345,6 +345,7 @@ module ActiveGenie
         settings = Graders::List::CHECKS.fetch(type)
         odd = check.keys - ['type'] - settings
         return "#{type} takes #{settings.join(' and ')}, not #{odd.join(', ')}" if odd.any?
+        return feud_problem(check) if type == 'feud_score'
 
         bad = settings.reject do |key|
           value = check[key]
@@ -358,6 +359,26 @@ module ActiveGenie
         return unless type == 'min_groups' && check['min'] > check['groups'].size
 
         "min_groups min #{check['min']} is more than its #{check['groups'].size} groups"
+      end
+
+      # The crowd's answers in clusters, each with how many people gave it; `min` is a share of the best board.
+      def feud_problem(check)
+        clusters = check['clusters']
+        unless clusters.is_a?(Array) && clusters.any?
+          return 'feud_score needs clusters: a non-empty list of {"answers": [...], "count": n}'
+        end
+
+        bad = clusters.index do |cluster|
+          !(cluster.is_a?(Hash) && cluster.keys.sort == %w[answers count] && terms?(cluster['answers']) &&
+            cluster['count'].is_a?(Integer) && cluster['count'].positive?)
+        end
+        return "feud_score cluster #{bad} needs only answers (a list of texts) and a count > 0" if bad
+        return 'feud_score needs a k > 0' unless check['k'].is_a?(Integer) && check['k'].positive?
+
+        min = check['min']
+        return if min.is_a?(Numeric) && min.positive? && min <= 1
+
+        'feud_score needs a min above 0 and at most 1 (a share of the best board)'
       end
 
       def terms?(value)
