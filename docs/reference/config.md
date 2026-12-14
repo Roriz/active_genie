@@ -42,18 +42,21 @@ The valid top-level sections are `providers`, `llm`, `log`, `ranker`, `extractor
 
 ## Providers (`config.providers`)
 
-ActiveGenie ships with four providers: OpenAI, Anthropic, DeepSeek, and Google. It loads all four automatically, and each one reads its API key from the environment.
+ActiveGenie ships with seven built-in providers: OpenAI, Anthropic, DeepSeek, Google, OpenRouter, Local, and Azure OpenAI. Cloud providers read their API keys from the environment automatically; `local` is opt-in so it never hijacks calls on machines without a local server.
 
-| Provider | Key | Environment variable | Default model | Default API URL |
+| Provider | Key | Environment variables | Default model | Default API URL |
 | :--- | :--- | :--- | :--- | :--- |
 | OpenAI | `:openai` | `OPENAI_API_KEY` | `gpt-5.6-luna` | `https://api.openai.com/v1` |
 | Anthropic | `:anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | `https://api.anthropic.com` |
 | DeepSeek | `:deepseek` | `DEEPSEEK_API_KEY` | `deepseek-flash` | `https://api.deepseek.com/v1` |
 | Google | `:google` | `GENERATIVE_LANGUAGE_GOOGLE_API_KEY`, falling back to `GEMINI_API_KEY` | `gemini-3.8-flash` | `https://generativelanguage.googleapis.com` |
+| OpenRouter | `:openrouter` | `OPENROUTER_API_KEY` (optional: `OPENROUTER_HTTP_REFERER`, `OPENROUTER_APP_TITLE`) | `openai/gpt-5.6-luna` | `https://openrouter.ai/api/v1` |
+| Local | `:local` | `LOCAL_API_URL` or `OLLAMA_HOST` (optional: `LOCAL_MODEL`, `LOCAL_API_KEY`) | `llama3.2` | `http://localhost:11434/v1` |
+| Azure OpenAI | `:azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` (optional: `AZURE_OPENAI_API_VERSION`) | `AZURE_OPENAI_DEPLOYMENT` | `AZURE_OPENAI_ENDPOINT` |
 
 ### Choosing a provider
 
-`config.providers.default` selects which provider to use when a call doesn't specify one. If you never set it, ActiveGenie uses the first provider that has a valid API key. If you set it to a provider without an API key, ActiveGenie raises [`ProviderWithoutApiKeyError`](/reference/errors#ag-e007) instead of switching to another provider.
+`config.providers.default` selects which provider to use when a call doesn't specify one. If you never set it, ActiveGenie uses the first provider that is valid (has credentials, or is configured for `:local`). If you set it to a provider without a required API key, ActiveGenie raises [`ProviderWithoutApiKeyError`](/reference/errors#ag-e007) instead of switching to another provider.
 
 ```ruby
 ActiveGenie.configure do |config|
@@ -61,12 +64,55 @@ ActiveGenie.configure do |config|
 end
 ```
 
-You usually don't need to set it. ActiveGenie resolves the provider from the model name: `gpt-*` maps to OpenAI, `claude-*` to Anthropic, `deepseek-*` to DeepSeek, and `gemini-*` to Google. Setting a model is enough:
+You usually don't need to set it. ActiveGenie resolves the provider from the model name: names containing `/` (`vendor/model`, such as `openai/gpt-5.6-luna` or `anthropic/claude-haiku-5-5`) route to OpenRouter; otherwise `gpt-*` maps to OpenAI, `claude-*` to Anthropic, `deepseek-*` to DeepSeek, and `gemini-*` to Google. Setting a model is enough:
 
 ```ruby
 # Resolves to DeepSeek automatically.
 ActiveGenie::Scorer.call(text, criteria, config: { llm: { model: 'deepseek-flash' } })
+
+# Resolves to OpenRouter automatically (never to OpenAI directly).
+ActiveGenie::Scorer.call(text, criteria, config: { llm: { model: 'openai/gpt-5.6-luna' } })
 ```
+
+#### Local servers (Ollama, llama.cpp, LM Studio, vLLM)
+
+The `:local` provider talks to any local OpenAI-compatible `/chat/completions` server without requiring an API key. It is **opt-in**: it only becomes automatically available when you set `LOCAL_API_URL`, `OLLAMA_HOST`, `LOCAL_MODEL`, any `config.providers.local.*` setting, or `config.providers.default = :local`.
+
+```ruby
+ActiveGenie.configure do |config|
+  config.providers.default = :local
+  config.providers.local.api_url = 'http://localhost:11434/v1' # Ollama default; llama.cpp is http://localhost:8080/v1
+  config.providers.local.default_model = 'llama3.2'
+end
+```
+
+If a local model rejects tool calling or replies with plain text instead of a tool call, `LocalProvider` automatically retries once with `response_format: { type: 'json_object' }` and the JSON schema attached.
+
+#### Azure OpenAI
+
+Azure OpenAI uses deployment-based URLs (`<endpoint>/openai/deployments/<deployment>/chat/completions?api-version=...`) and the `api-key` header. Set `api_key`, `api_url` (your resource endpoint), and `deployment` (alias for `default_model`), or the matching `AZURE_OPENAI_*` environment variables:
+
+```ruby
+ActiveGenie.configure do |config|
+  config.providers.azure.api_key = ENV['AZURE_OPENAI_API_KEY']
+  config.providers.azure.api_url = ENV['AZURE_OPENAI_ENDPOINT']
+  config.providers.azure.deployment = 'my-gpt4o'
+  config.providers.azure.api_version = '2024-10-21'
+end
+```
+
+### Provider capabilities
+
+| Provider | Forced `tool_choice` | Auto `tool_choice` fallback | JSON-object fallback | API key required |
+| :--- | :--- | :--- | :--- | :--- |
+| OpenAI | Yes (`strict: true`) | Reasoning-model fallback | No | Yes |
+| Anthropic | Yes (`type: 'tool'`) | No | No | Yes |
+| Google | JSON schema (`response_mime_type`) | N/A | Native JSON mode | Yes |
+| DeepSeek | Yes | Yes (`'auto'`) | No | Yes |
+| OpenRouter | Yes | Yes (`'auto'`) | No | Yes |
+| Local | Yes | Yes (`'auto'`) | Yes (`json_object`) | No |
+| Azure OpenAI | Yes | Yes (`'auto'`) | No | Yes (`api-key` header) |
+| Custom (`providers.add`) | Yes | Yes (`'auto'`) | No | Yes (unless overridden) |
 
 ### Per-provider settings
 
@@ -77,11 +123,15 @@ ActiveGenie::Scorer.call(text, criteria, config: { llm: { model: 'deepseek-flash
 | `default_model` | String | Model used when this provider is selected and no model is set. |
 | `organization` | String | Organization identifier, where the provider supports one. |
 
-Anthropic adds one more:
+Provider-specific settings:
 
-| Setting | Type | Default | Description |
+| Provider | Setting | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `anthropic_version` | String | `'2023-06-01'` | Value sent in the `anthropic-version` header. |
+| Anthropic | `anthropic_version` | `'2023-06-01'` | Value sent in the `anthropic-version` header. |
+| OpenRouter | `http_referer` | `ENV['OPENROUTER_HTTP_REFERER']` | Optional `HTTP-Referer` attribution header. |
+| OpenRouter | `app_title` | `ENV['OPENROUTER_APP_TITLE']` | Optional `X-Title` attribution header. |
+| Azure OpenAI | `api_version` | `ENV['AZURE_OPENAI_API_VERSION']` or `'2024-10-21'` | Value sent in the `api-version` query parameter. |
+| Azure OpenAI | `deployment` | `ENV['AZURE_OPENAI_DEPLOYMENT']` | Alias for `default_model` (deployment name in the URL path). |
 
 ```ruby
 ActiveGenie.configure do |config|
@@ -94,12 +144,26 @@ end
 
 ### Methods
 
-- `config.providers.add(name, provider_config)` replaces a built-in provider's configuration with your own class or instance. `name` must be one of `:openai`, `:google`, `:anthropic` or `:deepseek`; any other name raises [`InvalidProviderError`](/reference/errors#ag-e002), because ActiveGenie can only call those four APIs.
+- `config.providers.add(name, provider_config = nil, **options)` replaces a built-in provider's configuration or registers a custom named OpenAI-compatible provider (such as Groq, Mistral, xAI, Cerebras, Together, or an internal gateway). Pass a `ProviderBase` subclass, an instance, or keyword options (`api_key:`, `api_url:`, `default_model:`). Custom named providers are routed through `ActiveGenie::Providers::OpenaiCompatibleProvider`.
 - `config.providers.remove(names)` removes providers by name (a symbol, a string, or a list), so they are never chosen for a call. Removing the provider `config.providers.default` names raises [`DefaultProviderRemovedError`](/reference/errors#ag-e008) on the next call.
-- `config.providers.valid` returns the providers that currently have a usable API key.
+- `config.providers.valid` returns the providers that currently have a usable configuration.
 - `config.providers.provider_name_by_model(model)` returns the provider a given model name resolves to.
 
-For example, to send OpenAI calls through an OpenAI-compatible gateway and never use DeepSeek:
+Register a custom OpenAI-compatible provider directly with keyword options:
+
+```ruby
+ActiveGenie.configure do |config|
+  config.providers.add(
+    :groq,
+    api_key: ENV['GROQ_API_KEY'],
+    api_url: 'https://api.groq.com/openai/v1',
+    default_model: 'llama-3.3-70b-versatile'
+  )
+  config.providers.default = :groq
+end
+```
+
+Or replace a built-in provider's config with a subclass (for example, to route OpenAI through a gateway and drop DeepSeek):
 
 ```ruby
 class GatewayConfig < ActiveGenie::Config::Providers::OpenaiConfig

@@ -41,7 +41,7 @@ module ActiveGenie
         end
 
         def valid_model?(model)
-          model.include?('claude')
+          !model.include?('/') && model.include?('claude')
         end
 
         def to_h

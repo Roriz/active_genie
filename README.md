@@ -14,7 +14,7 @@ Results stay consistent for three reasons:
 ## Requirements
 
 - Ruby >= 3.4.0
-- An API key for OpenAI, Anthropic, DeepSeek, or Google
+- An API key for OpenAI, Anthropic, DeepSeek, Google, OpenRouter, Azure OpenAI, or any OpenAI-compatible API — or a local server (Ollama, llama.cpp, LM Studio, vLLM)
 
 ## Installation
 

@@ -1,14 +1,21 @@
 # frozen_string_literal: true
 
 ActiveGenie.configure do |config|
-  # Providers: set a key for each one you use (defaults shown)
+  # Built-in providers: openai, anthropic, google, deepseek, openrouter, local, azure
   # config.providers.openai.api_key = ENV['OPENAI_API_KEY']
   # config.providers.openai.organization = ENV['OPENAI_ORGANIZATION']
   # config.providers.openai.api_url = 'https://api.openai.com/v1'
+  # config.providers.openrouter.api_key = ENV['OPENROUTER_API_KEY']
+  # config.providers.local.api_url = 'http://localhost:11434/v1'
+  # config.providers.local.default_model = 'llama3.2'
+  # config.providers.azure.api_key = ENV['AZURE_OPENAI_API_KEY']
+  # config.providers.azure.api_url = ENV['AZURE_OPENAI_ENDPOINT']
+  # config.providers.azure.deployment = ENV['AZURE_OPENAI_DEPLOYMENT']
   # config.providers.default = 'openai' # skip it to let each module pick
 
-  # Replace a built-in provider's config (e.g. an OpenAI-compatible gateway), or drop one
-  # config.providers.add(:openai, MyGatewayConfig)
+  # Add a custom OpenAI-compatible provider (e.g. Groq, Mistral, xAI), replace a built-in, or drop one
+  # config.providers.add(:groq, api_key: ENV['GROQ_API_KEY'], api_url: 'https://api.groq.com/openai/v1',
+  #                             default_model: 'llama-3.3-70b-versatile')
   # config.providers.remove(:deepseek)
 
   # Logs

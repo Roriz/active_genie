@@ -395,6 +395,149 @@ module ActiveGenie
 
         assert_equal({ 'allergy' => 'none', 'smoker' => 'unknown', 'notes' => nil }, result)
       end
+
+      def test_slash_model_routes_to_openrouter_even_when_vendor_provider_has_a_key
+        config = Configuration.new({
+                                     llm: { model: 'openai/gpt-5.6-luna' },
+                                     providers: {
+                                       openai: { api_key: 'openai_secret' },
+                                       openrouter: { api_key: 'openrouter_secret' }
+                                     }
+                                   })
+
+        mock_provider_instance = Minitest::Mock.new
+        mock_provider_instance.expect(:function_calling, { 'test_field' => 'value' },
+                                      [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+
+        received_config = nil
+        ActiveGenie::Providers::OpenrouterProvider.stub(:new, lambda { |c|
+          received_config = c
+          mock_provider_instance
+        }) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+
+        mock_provider_instance.verify
+
+        assert_equal 'openai/gpt-5.6-luna', received_config.llm.model
+      end
+
+      def test_slash_model_does_not_match_native_provider_when_openrouter_has_no_key
+        config = Configuration.new({
+                                     llm: { model: 'anthropic/claude-haiku-5-5' },
+                                     providers: { anthropic: { api_key: 'secret' } }
+                                   })
+
+        error = assert_raises(ActiveGenie::InvalidModelError) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+
+        assert_includes error.message, '"anthropic/claude-haiku-5-5"'
+      end
+
+      def test_local_provider_is_opt_in_and_does_not_hijack_unconfigured_calls
+        config = Configuration.new({})
+
+        refute_predicate config.providers.local, :valid?
+        assert_raises(ActiveGenie::WithoutAvailableProviderError) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+      end
+
+      def test_local_provider_works_as_explicit_default_without_api_key
+        config = Configuration.new({ providers: { default: :local } })
+
+        mock_provider_instance = Minitest::Mock.new
+        mock_provider_instance.expect(:function_calling, { 'test_field' => 'value' },
+                                      [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+
+        received_config = nil
+        ActiveGenie::Providers::LocalProvider.stub(:new, lambda { |c|
+          received_config = c
+          mock_provider_instance
+        }) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+
+        mock_provider_instance.verify
+
+        assert_equal 'llama3.2', received_config.llm.model
+      end
+
+      def test_local_provider_is_selected_when_ollama_host_env_is_set
+        previous = ENV.fetch('OLLAMA_HOST', nil)
+        ENV['OLLAMA_HOST'] = '127.0.0.1:11434'
+        config = Configuration.new({})
+
+        mock_provider_instance = Minitest::Mock.new
+        mock_provider_instance.expect(:function_calling, { 'test_field' => 'value' },
+                                      [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+
+        ActiveGenie::Providers::LocalProvider.stub(:new, mock_provider_instance) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+
+        mock_provider_instance.verify
+      ensure
+        ENV['OLLAMA_HOST'] = previous
+      end
+
+      def test_azure_provider_requires_both_api_key_and_api_url
+        without_url = Configuration.new({ providers: { azure: { api_key: 'secret' } } })
+
+        refute_predicate without_url.providers.azure, :valid?
+
+        config = Configuration.new({
+                                     providers: {
+                                       azure: {
+                                         api_key: 'secret',
+                                         api_url: 'https://my-resource.openai.azure.com',
+                                         default_model: 'my-gpt4o'
+                                       }
+                                     }
+                                   })
+
+        mock_provider_instance = Minitest::Mock.new
+        mock_provider_instance.expect(:function_calling, { 'test_field' => 'value' },
+                                      [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+
+        received_config = nil
+        ActiveGenie::Providers::AzureProvider.stub(:new, lambda { |c|
+          received_config = c
+          mock_provider_instance
+        }) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+
+        mock_provider_instance.verify
+
+        assert_equal 'my-gpt4o', received_config.llm.model
+      end
+
+      def test_custom_added_provider_routes_through_openai_compatible_provider
+        config = Configuration.new({})
+        config.providers.add(:groq,
+                             api_key: 'groq_secret',
+                             api_url: 'https://api.groq.com/openai/v1',
+                             default_model: 'llama-3.3-70b-versatile')
+
+        mock_provider_instance = Minitest::Mock.new
+        mock_provider_instance.expect(:function_calling, { 'test_field' => 'value' },
+                                      [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+
+        received_args = nil
+        ActiveGenie::Providers::OpenaiCompatibleProvider.stub(:new, lambda { |c, provider_name:|
+          received_args = [c, provider_name]
+          mock_provider_instance
+        }) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+
+        mock_provider_instance.verify
+
+        assert_equal :groq, received_args[1]
+        assert_equal 'llama-3.3-70b-versatile', received_args[0].llm.model
+      end
     end
   end
 end
