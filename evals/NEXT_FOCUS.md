@@ -49,6 +49,11 @@ and of the Airbnb integration feedback. Each one is a hypothesis.
     (`academia_scientific_rigor_methods`, `engineering_code_quality_diff`,
     `legal_brief_quality_excerpt`), all agreed across both blind passes.
   - The comparator and lister test pools sit at the ceiling, so the eval never sees hard inputs.
+    Addressed: `lister_with_feud` now includes 52 real crowdsourced ProtoQA questions graded with
+    `feud_score`; `lister_with_juries` expanded from 15 to 40 diverse/adversarial test cases;
+    `comparator` expanded from 50 to 112 test cases with HelpSteer2 unanimous preferences, 16 test
+    ties and 6 non-chat shorter-winner adversarial pairs. Still need a live run to verify the new
+    pass rates are off the ceiling.
   - `Player` assumed symbol keys; real callers pass parsed JSON with string keys (Airbnb feedback).
     Resolved in 3cf43b8 (v0.30.11): `Player` turns its keys into symbols.
 - **Generalization**
@@ -126,9 +131,8 @@ one is a hypothesis to test with a paired run, not a decided change.
   as having no better reply. The test pool runs 50 cases (39 confirmed + 11 decided; 25
   `picked_longer`, 25 `picked_shorter`), and 23 stay dropped. The 11 have two flawed replies, so
   they should be harder than the 39. No run on them yet. Harder drafted pairs are still to come.
-- **No "either" cases in the comparator test pool.** hh-rlhf always has a pick, so ties and
-  taste-dependent pairs are only in the dev pool (from `test/e2e`). Draft some if consistency on
-  ties matters.
+- **No "either" cases in the comparator test pool.** Resolved: added 10 HelpSteer2 human consensus
+  ties and 6 drafted non-chat tradeoff ties (16 test `"either"` cases total).
 
 - **`Lister::Juries` used the Family Feud prompt.** Resolved in #90. Since the rename in #63,
   `juries.prompt.md` was a copy of `feud.prompt.md`, so the scorer picked its juries with a survey
@@ -139,9 +143,9 @@ one is a hypothesis to test with a paired run, not a decided change.
   cases, current lib): mean |gap| 3.0 points, no bias type pushes scores up, and distraction lowers
   them most (mean -5.0). When each text picked its own juries, two pairs failed on gaps of -16 and
   -11 that came from different juries, not from the change: that is why a pair now shares them.
-  The pairs are easy to see through, which is good news for the method but means the set cannot
-  yet show whether more viewpoints remove bias. Next: subtler pairs (a confident vs a hedged tone, a polished vs a plain layout) and a
-  paired run with a single jury against the default three.
+  Data updated: added 12 subtler bias twins (tone, layout, jargon, framing) and 30 real human-rated
+  HelpSteer2 calibration cases (72 test cases total). Next: run a paired comparison with a single
+  jury against the default three on the expanded pool.
 - **Five scorer cases have labels that disagree** (computed as `disagreed` from the passes in `evals/scorer_by_jury_bench/20261129000000_initial/labels.jsonl`).
   Resolved: `draft_bias_authority_03` is `excluded` (fabricated citations) and replaced by
   `draft_bias_authority_04` (both blind passes agree); `draft_bias_verbosity_02`,
@@ -155,10 +159,9 @@ one is a hypothesis to test with a paired run, not a decided change.
   `legal_brief_quality_excerpt`) were added and agreed by both blind passes.
 
 - **The lister test pool is at the ceiling.** First run (2026-11-18, gpt-6.1-terra): 40/40 (30
-  drafted + 10 dev). It works as a regression gate for obvious crowd answers, but it cannot rank
-  methods on how well they emulate a crowd, and its gold is partly circular (models guessing what
-  a crowd says). The real measure is a Family Feud score against counted answers: a survey of our
-  own (about 30 questions, 30 to 100 people), whose counts would extend the lister gold.
+  drafted + 10 dev). Resolved on the data side: added 52 real crowdsourced ProtoQA dev questions
+  (`umass-crowdsource`, ~100 humans/question, CC BY 4.0) graded with the new `feud_score` check
+  (82 test cases total). Needs a live baseline run to measure actual `mean feud score`.
 - **`lister.with_juries` has no test pool of its own.** Resolved: 15 drafted test cases check the
   experts, the wrong experts and the count of three (the new `max_items` check). The quality of
   the juries is still judged through the scorer, whose test cases let it pick them.
@@ -207,16 +210,17 @@ Need data or a decision:
   match unverifiable claims (`[20, 55]`, `[25, 60]`, `[15, 50]`, `decided`) and added real-work
   counterparts (`engineering_code_quality_diff`, `academia_scientific_rigor_methods`,
   `legal_brief_quality_excerpt`), all agreed by both blind passes.
-- **Harder comparator pairs.** Done 2026-11-27 for the 18 dropped pairs where one pass agrees
-  with the crowdworker and the other says "either": Claude adjudicated them, with 11 `decided` (no
-  gold changed) and 7 `excluded`. The reason for each is in its `why`. Drafting harder pairs is
-  still open.
-- **"Either" cases.** There are 6, all dev. Draft about 10 test ties if consistency on ties matters.
-- **Lister at the ceiling.** Whether to run our own survey (cost, and who answers) is the owner's
-  call.
-- **`lister_with_juries` test pool.** Done: 15 test cases with `any_item`, `no_item`, and
-  `min_items` + `max_items` of 3 for "exactly three" (the `max_items` check is new). Both blind
-  passes met every gold, so all 15 are confirmed. Quality is still judged through the scorer.
+- **Harder comparator pairs.** Done: 11 hh-rlhf pairs adjudicated `decided` (7 `excluded`), plus
+  40 unanimous 3-human HelpSteer2 preference pairs (20 `picked_longer`, 20 `picked_shorter`) and 6
+  drafted non-chat shorter-winner adversarial pairs (code, SQL, security, medicine, finance,
+  statistics).
+- **"Either" cases.** Done: added 16 `"either"` test cases (10 HelpSteer2 human consensus ties + 6
+  drafted non-chat tradeoff ties).
+- **Lister at the ceiling.** Done on the data side: imported 52 crowdsourced ProtoQA questions
+  (`umass-crowdsource`, CC BY 4.0) with `feud_score` grading.
+- **`lister_with_juries` test pool.** Done and expanded: 40 blind-labeled test cases across
+  distinct domains with `any_item`, `no_item`, and `min_items` + `max_items` of 3. All 40 agree
+  across both blind passes. Quality is still judged through the scorer.
 - **Verdict by case or by field.** Recommendation: keep the verdict on cases, because one wrong
   field is a wrong result for the caller, and read the `fields` column next to it.
 
@@ -242,16 +246,15 @@ share-alike/copyleft terms that would reach users are not. Checked on Hugging Fa
 Under the MIT-only rule no source existed for the scorer (multi-rater ratings) or the lister (how
 many people give each answer), so those cells got drafted cases.
 
-Sources the current rule newly allows, as possible follow-ups (none is used yet; each needs its own
-check that the data fits the cell, and a `NOTICE.md` when added):
+Sources integrated under the current open-license rule (each with a `NOTICE.md` in its checkpoint
+and a reproducible SHA-256-verified builder in `tasks/eval_sources/`):
 
-- **CondaQA** (Apache-2.0) and **CUAD** (CC BY 4.0): the extractor sources removed under the old
-  rule.
-- **Arena human preference 55k** (Apache-2.0), and the CC BY 4.0 sets above (MT-Bench human
-  judgments, HelpSteer2/3, Community Alignment, Arena 140k): human preference or rating data for
-  the comparator and possibly the scorer. Whether any of them has the multi-rater ratings the scorer
-  needs is still to check.
-- **ProtoQA** (CC BY 4.0): Family Feud questions with answer counts for the lister.
+- **CondaQA** (Apache-2.0) — 54 negation-reasoning cases (9 dev, 45 test) in `extractor_with_litote`.
+- **CUAD v1** (CC BY 4.0) — 30 lawyer-annotated contracts in `extractor`.
+- **HelpSteer2** (CC BY 4.0) — 30 human-rated calibration cases in `scorer_by_jury_bench`, plus 50
+  unanimous 3-human preference & tie pairs (`HelpSteer2-Preference`) in `comparator`.
+- **ProtoQA** (CC BY 4.0, `umass-crowdsource` dev split, not fan-site scrapes) — 52 crowdsourced
+  Family Feud questions with cluster counts in `lister_with_feud`, graded via `feud_score`.
 
-Until then the scorer and lister keep their drafted cases. The lister's goal, emulating what a crowd
-would say, is the hardest to draft: a small survey we run ourselves may be worth considering.
+Remaining open-licensed candidates if we want even more domain diversity later: **Arena human
+preference 55k** (Apache-2.0) and **MT-Bench human judgments** (CC BY 4.0).

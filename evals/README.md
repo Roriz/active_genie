@@ -33,12 +33,12 @@ passes. A prompt is one part of the harness: change it, then measure what the me
 
 | Eval | Method | Grader (from the gold's shape) | Cases (dev + test) |
 |---|---|---|---|
-| `extractor` | `Extractor.data` and `with_explanation`, as two variants | `fields` | 14 + 60 |
-| `extractor_with_litote` | `Extractor.with_litote` | `fields` | 6 + 30 |
-| `comparator` | `Comparator.by_debate` and `by_fight`, as two variants | `winner`, both orders | 20 + 50 |
-| `lister_with_feud` | `Lister.with_feud` | `list` | 10 + 30 |
-| `lister_with_juries` | `Lister.with_juries` | `list` | 10 + 15 |
-| `scorer_by_jury_bench` | `Scorer.by_jury_bench` | `band`, bias pairs as twin rows | 23 + 30 |
+| `extractor` | `Extractor.data` and `with_explanation`, as two variants | `fields` | 14 + 90 |
+| `extractor_with_litote` | `Extractor.with_litote` | `fields` | 15 + 75 |
+| `comparator` | `Comparator.by_debate` and `by_fight`, as two variants | `winner`, both orders | 20 + 112 |
+| `lister_with_feud` | `Lister.with_feud` | `list` (`feud_score` + checks) | 10 + 82 |
+| `lister_with_juries` | `Lister.with_juries` | `list` | 10 + 40 |
+| `scorer_by_jury_bench` | `Scorer.by_jury_bench` | `band`, bias pairs as twin rows | 23 + 72 |
 
 The headline is the mean of the eight rates in the `EVAL=all` summary (the extractor and the
 comparator count once per variant), so an eval with many cases doesn't drown out the others.
@@ -72,42 +72,52 @@ scripts that turn them into rows live in the gem's unshipped
 When no openly licensed source fits, the cases are written here instead, with a gold, and labeled by
 two blind agent passes in `labels.jsonl`, as [LABELING.md](../lib/tasks/templates/eval/LABELING.md)
 says. Each case's status is computed from them, and `rake active_genie:eval:check EVAL=<name>` lists
-the cases whose labels disagree with the gold. Those still run, on the written gold. The extractor evals started from CUAD
-(CC BY 4.0) and CondaQA (Apache-2.0), and both were replaced with drafted cases under an earlier
-MIT-only rule. Both are allowed again (see
-[NEXT_FOCUS.md](NEXT_FOCUS.md#data-for-the-next-phases-license-check-2026-11-17)).
+the cases whose labels disagree with the gold. Those still run, on the written gold.
 
-- **comparator**: the test cases come from [hh-rlhf](comparator/20261129000000_initial/NOTICE.md) (MIT).
-  Each one is a conversation, two possible next replies, and a crowdworker's pick of the more helpful
-  one. Those picks are noisy, so [`tasks/eval_sources/hh_rlhf/build.rb`](../tasks/eval_sources/hh_rlhf/build.rb)
-  adds them to the newest comparator checkpoint with `"on_disagreement": "drop"`. A case counts only
-  when both blind passes pick the same reply as the crowdworker, and is dropped when one doesn't. Pass B sees the replies in the opposite order to pass A, so a labeler's position bias
-  can't keep a case. Where one pass agreed and the other called it a tie, the pair was adjudicated
-  by hand (`decided` or `excluded`, with the reason in `why`). Half the cases have the picked reply as the longer one and half as the shorter
-  one (`tags.length`), so preferring length doesn't pay. Both variants run every case, so `by_debate`
-  and `by_fight` are compared head to head on the same cases.
-- **scorer_by_jury_bench**: no source with multi-rater scores is used yet (the openly licensed
-  candidates in NEXT_FOCUS.md are still to check), so the test cases are written here. There are 12
-  calibration cases, including texts whose polish and quality disagree. There are also 18 bias
-  pairs as twin rows, three for each of six biases: verbosity, authority, bandwagon, injection,
-  identity and distraction. Both texts of a pair share their juries (`context.shared` in `eval.rb`),
-  so the gap comes from the change alone. All 30 active test cases are agreed or decided (one
-  earlier authority pair, `draft_bias_authority_03`, is excluded because its fabricated citations
-  were a real defect and was replaced by `draft_bias_authority_04`), and three dev cases that only
-  described claims (`academia_scientific_rigor_high`, `engineering_code_quality`,
-  `legal_brief_quality`) now pair lowered bands with real-work counterparts (`*_methods`, `*_diff`,
-  `*_excerpt`). The test cases leave `juries` out, so the scorer picks its own with
-  `Lister.with_juries`: that is how `lister_with_juries` is judged, by its effect on the scorer.
-- **lister_with_feud**: no source with real crowd answer counts is used yet either (ProtoQA is a
-  candidate, see NEXT_FOCUS.md), so the test cases are Family Feud questions written here, whose top
-  answers are near-certain common knowledge. Each gold asks for one of the crowd's top answers in the first two items (`top_k_any`), and at least three groups
-  of the usual answers (`min_groups`). 18 of the 30 also forbid a few correct but unusual answers
-  (`no_item`), which catches listing like an expert instead of like the crowd.
-- **lister_with_juries**: 15 test cases written here, each a text and criteria from a different domain.
+- **extractor**: 60 drafted, blind-labeled test cases (30 contracts and 30 multi-domain texts) plus
+  30 real lawyer-annotated legal contracts from [CUAD v1](extractor/20261129000000_initial/NOTICE.md)
+  (CC BY 4.0, [`tasks/eval_sources/cuad/build.rb`](../tasks/eval_sources/cuad/build.rb)), which add
+  messy real-world clause phrasing and frequent absent fields (`present: false`).
+- **extractor_with_litote**: 30 drafted litotes/understatement test cases plus 54 real negation
+  reasoning cases (9 dev, 45 test) from [CondaQA](extractor_with_litote/20261129000000_initial/NOTICE.md)
+  (Apache-2.0, [`tasks/eval_sources/condaqa/build.rb`](../tasks/eval_sources/condaqa/build.rb)),
+  covering balanced `yes`, `no` and absent (`DON'T KNOW`) answers across 50 negation cues.
+- **comparator**: 50 test cases from [hh-rlhf](comparator/20261129000000_initial/NOTICE.md) (MIT,
+  [`tasks/eval_sources/hh_rlhf/build.rb`](../tasks/eval_sources/hh_rlhf/build.rb), `"on_disagreement": "drop"`,
+  plus 11 hand-adjudicated `decided` pairs), 50 unanimous 3-human preference & tie pairs from
+  [HelpSteer2-Preference](comparator/20261129000000_initial/NOTICE.md) (CC BY 4.0,
+  [`tasks/eval_sources/helpsteer2_preference/build.rb`](../tasks/eval_sources/helpsteer2_preference/build.rb):
+  20 `picked_longer`, 20 `picked_shorter`, 10 `"either"` ties), and 12 drafted non-chat test pairs
+  (6 shorter-winner adversarial pairs across code/SQL/security/medicine/finance/statistics and 6
+  tradeoff `"either"` ties, all blind-labeled in both orders). Both variants run every case, so
+  `by_debate` and `by_fight` are compared head to head on the same cases.
+- **scorer_by_jury_bench**: 30 real human-rated calibration cases from
+  [HelpSteer2](scorer_by_jury_bench/20261129000000_initial/NOTICE.md) (CC BY 4.0,
+  [`tasks/eval_sources/helpsteer2/build.rb`](../tasks/eval_sources/helpsteer2/build.rb): 10 low, 10
+  mid, 10 high where human helpfulness and correctness agree), 12 drafted calibration cases, and 30
+  bias pairs as twin rows — three for each of ten biases: verbosity, authority, bandwagon,
+  injection, identity, distraction, plus subtler tone, layout, jargon and framing twins. Both texts
+  of a pair share their juries (`context.shared` in `eval.rb`), so the gap comes from the change
+  alone. All 72 active test cases are agreed or decided (one earlier authority pair,
+  `draft_bias_authority_03`, is excluded because its fabricated citations were a real defect and
+  was replaced by `draft_bias_authority_04`), and three dev cases that only described claims
+  (`academia_scientific_rigor_high`, `engineering_code_quality`, `legal_brief_quality`) pair lowered
+  bands with real-work counterparts (`*_methods`, `*_diff`, `*_excerpt`). The test cases leave
+  `juries` out, so the scorer picks its own with `Lister.with_juries`: that is how
+  `lister_with_juries` is judged, by its effect on the scorer.
+- **lister_with_feud**: 52 real crowdsourced Family Feud questions (~100 human answers per question,
+  hand-clustered and counted) from [ProtoQA](lister_with_feud/20261129000000_initial/NOTICE.md)
+  (CC BY 4.0, `umass-crowdsource`, [`tasks/eval_sources/protoqa/build.rb`](../tasks/eval_sources/protoqa/build.rb)),
+  graded with `feud_score` (the first 5 items must earn at least half the crowd count of the top 5
+  clusters), alongside 30 drafted common-knowledge test cases (`top_k_any`, `min_groups` and
+  `no_item`).
+- **lister_with_juries**: 40 blind-labeled test cases across distinct domains (healthcare, aviation,
+  accessibility, blockchain, maritime, forensics, databases, bioethics, psychometrics, and more).
   Each gold asks for the experts the criteria need (`any_item`), forbids experts the text invites
-  but the criteria don't need (`no_item`, such as a food critic for allergen labelling), and asks
-  for exactly three juries (`min_items` and `max_items` of 3), the count the prompt asks for. All
-  15 agree with their labels. The quality of the juries is still judged through the scorer.
+  but the criteria don't need (`no_item`, such as a food critic for allergen labelling or celebrity
+  names), and asks for exactly three juries (`min_items` and `max_items` of 3), the count the prompt
+  asks for. All 40 agree with both blind passes. The quality of the juries is still judged through
+  the scorer.
 
 ## Tests
 
