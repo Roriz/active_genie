@@ -14,6 +14,12 @@ REQUIRED_ENV_KEYS = {
   'deepseek' => ['DEEPSEEK_API_KEY'],
   'openrouter' => ['OPENROUTER_API_KEY'],
   'azure' => ['AZURE_OPENAI_API_KEY'],
+  'mistral' => ['MISTRAL_API_KEY'],
+  'xai' => ['XAI_API_KEY'],
+  'groq' => ['GROQ_API_KEY'],
+  'cerebras' => ['CEREBRAS_API_KEY'],
+  'bedrock' => %w[AWS_BEARER_TOKEN_BEDROCK AWS_ACCESS_KEY_ID],
+  'vertex' => %w[GOOGLE_VERTEX_ACCESS_TOKEN GOOGLE_APPLICATION_CREDENTIALS GOOGLE_VERTEX_CREDENTIALS_JSON],
   'local' => []
 }.freeze
 
@@ -24,6 +30,12 @@ DEFAULT_E2E_MODELS = {
   'deepseek' => 'deepseek-flash',
   'openrouter' => 'openai/gpt-5.6-luna',
   'azure' => ENV.fetch('AZURE_OPENAI_DEPLOYMENT', nil),
+  'mistral' => 'mistral-small-latest',
+  'xai' => 'grok-3-mini',
+  'groq' => 'llama-3.3-70b-versatile',
+  'cerebras' => 'llama-3.3-70b',
+  'bedrock' => ENV.fetch('BEDROCK_MODEL', 'us.anthropic.claude-haiku-4-5-20251001-v1:0'),
+  'vertex' => 'gemini-3.8-flash',
   'local' => ENV.fetch('LOCAL_MODEL', 'llama3.2')
 }.freeze
 

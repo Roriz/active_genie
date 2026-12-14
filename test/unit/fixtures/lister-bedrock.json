@@ -1,0 +1,35 @@
+{
+  "output": {
+    "message": {
+      "role": "assistant",
+      "content": [
+        {
+          "toolUse": {
+            "toolUseId": "tooluse_bedrock_lister",
+            "name": "feud_items_generator",
+            "input": {
+              "theme": "Industries that are most likely to be affected by climate change",
+              "why_these_items": "These industries were chosen because they are directly exposed to climate-related risks like extreme weather events, sea level rise, temperature changes, and regulatory shifts. Agriculture is most vulnerable due to crop failures from droughts and floods. Insurance faces massive claims from climate disasters. Tourism depends on stable weather patterns and coastal infrastructure. Energy production is affected by water scarcity and extreme weather. Real estate in coastal areas faces flooding risks that could devalue properties.",
+              "items": [
+                "Agriculture",
+                "Insurance",
+                "Tourism",
+                "Energy",
+                "Real Estate"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "stopReason": "tool_use",
+  "usage": {
+    "inputTokens": 404,
+    "outputTokens": 132,
+    "totalTokens": 536
+  },
+  "metrics": {
+    "latencyMs": 412
+  }
+}

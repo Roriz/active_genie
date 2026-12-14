@@ -42,7 +42,7 @@ The valid top-level sections are `providers`, `llm`, `log`, `ranker`, `extractor
 
 ## Providers (`config.providers`)
 
-ActiveGenie ships with seven built-in providers: OpenAI, Anthropic, DeepSeek, Google, OpenRouter, Local, and Azure OpenAI. Cloud providers read their API keys from the environment automatically; `local` is opt-in so it never hijacks calls on machines without a local server.
+ActiveGenie ships with thirteen built-in providers: OpenAI, Anthropic, DeepSeek, Google, OpenRouter, Local, Azure OpenAI, Mistral, xAI, Groq, Cerebras, AWS Bedrock, and Google Vertex AI. Cloud providers read their credentials from the environment automatically; `local` is opt-in so it never hijacks calls on machines without a local server.
 
 | Provider | Key | Environment variables | Default model | Default API URL |
 | :--- | :--- | :--- | :--- | :--- |
@@ -53,10 +53,16 @@ ActiveGenie ships with seven built-in providers: OpenAI, Anthropic, DeepSeek, Go
 | OpenRouter | `:openrouter` | `OPENROUTER_API_KEY` (optional: `OPENROUTER_HTTP_REFERER`, `OPENROUTER_APP_TITLE`) | `openai/gpt-5.6-luna` | `https://openrouter.ai/api/v1` |
 | Local | `:local` | `LOCAL_API_URL` or `OLLAMA_HOST` (optional: `LOCAL_MODEL`, `LOCAL_API_KEY`) | `llama3.2` | `http://localhost:11434/v1` |
 | Azure OpenAI | `:azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` (optional: `AZURE_OPENAI_API_VERSION`) | `AZURE_OPENAI_DEPLOYMENT` | `AZURE_OPENAI_ENDPOINT` |
+| Mistral | `:mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | `https://api.mistral.ai/v1` |
+| xAI | `:xai` | `XAI_API_KEY` | `grok-3-mini` | `https://api.x.ai/v1` |
+| Groq | `:groq` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` | `https://api.groq.com/openai/v1` |
+| Cerebras | `:cerebras` | `CEREBRAS_API_KEY` | `llama-3.3-70b` | `https://api.cerebras.ai/v1` |
+| AWS Bedrock | `:bedrock` | `AWS_BEARER_TOKEN_BEDROCK` or `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ `AWS_REGION`, optional `AWS_SESSION_TOKEN`, `BEDROCK_MODEL`) | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | `https://bedrock-runtime.<region>.amazonaws.com` |
+| Google Vertex AI | `:vertex` | `GOOGLE_VERTEX_ACCESS_TOKEN` or `GOOGLE_APPLICATION_CREDENTIALS` / `GOOGLE_VERTEX_CREDENTIALS_JSON`, plus `GOOGLE_CLOUD_PROJECT` and optional `GOOGLE_CLOUD_LOCATION` | `gemini-3.8-flash` | `https://<location>-aiplatform.googleapis.com` |
 
 ### Choosing a provider
 
-`config.providers.default` selects which provider to use when a call doesn't specify one. If you never set it, ActiveGenie uses the first provider that is valid (has credentials, or is configured for `:local`). If you set it to a provider without a required API key, ActiveGenie raises [`ProviderWithoutApiKeyError`](/reference/errors#ag-e007) instead of switching to another provider.
+`config.providers.default` selects which provider to use when a call doesn't specify one. If you never set it, ActiveGenie uses the first provider that is valid (has credentials, or is configured for `:local`). If you set it to a provider without required credentials, ActiveGenie raises [`ProviderWithoutApiKeyError`](/reference/errors#ag-e007) instead of switching to another provider.
 
 ```ruby
 ActiveGenie.configure do |config|
@@ -64,7 +70,7 @@ ActiveGenie.configure do |config|
 end
 ```
 
-You usually don't need to set it. ActiveGenie resolves the provider from the model name: names containing `/` (`vendor/model`, such as `openai/gpt-5.6-luna` or `anthropic/claude-haiku-5-5`) route to OpenRouter; otherwise `gpt-*` maps to OpenAI, `claude-*` to Anthropic, `deepseek-*` to DeepSeek, and `gemini-*` to Google. Setting a model is enough:
+You usually don't need to set it. ActiveGenie resolves the provider from the model name: names containing `/` (`vendor/model`, such as `openai/gpt-5.6-luna`) route to OpenRouter; Bedrock IDs (`anthropic.*`, `us.anthropic.*`, `amazon.*`, `meta.*`, `mistral.*`, `deepseek.*` with `:`) route to AWS Bedrock; otherwise `gpt-*` maps to OpenAI, `claude-*` to Anthropic, `deepseek-*` to DeepSeek, `gemini-*` to Google, `mistral*`/`codestral*` to Mistral, and `grok*` to xAI. Setting a model is enough:
 
 ```ruby
 # Resolves to DeepSeek automatically.
@@ -101,6 +107,34 @@ ActiveGenie.configure do |config|
 end
 ```
 
+#### AWS Bedrock
+
+AWS Bedrock uses the Converse API (`/model/<modelId>/converse`) with zero extra gems. Authenticate with either a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) or IAM SigV4 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional `AWS_SESSION_TOKEN`, and `AWS_REGION`):
+
+```ruby
+ActiveGenie.configure do |config|
+  config.providers.bedrock.region = ENV.fetch('AWS_REGION', 'us-east-1')
+  config.providers.bedrock.access_key_id = ENV['AWS_ACCESS_KEY_ID']
+  config.providers.bedrock.secret_access_key = ENV['AWS_SECRET_ACCESS_KEY']
+  # Or use a Bedrock API key instead of SigV4:
+  # config.providers.bedrock.api_key = ENV['AWS_BEARER_TOKEN_BEDROCK']
+end
+```
+
+#### Google Vertex AI
+
+Google Vertex AI runs Gemini models against regional Vertex endpoints (`<location>-aiplatform.googleapis.com` or `aiplatform.googleapis.com` when `location = 'global'`) with zero extra gems. Authenticate with either a Service Account JSON (`GOOGLE_APPLICATION_CREDENTIALS` file path or `GOOGLE_VERTEX_CREDENTIALS_JSON` raw JSON, exchanged via RS256 JWT and cached in memory) or an OAuth access token (`GOOGLE_VERTEX_ACCESS_TOKEN`):
+
+```ruby
+ActiveGenie.configure do |config|
+  config.providers.vertex.project_id = ENV['GOOGLE_CLOUD_PROJECT']
+  config.providers.vertex.location = 'us-central1'
+  config.providers.vertex.credentials_path = ENV['GOOGLE_APPLICATION_CREDENTIALS']
+  # Or pass a short-lived OAuth token:
+  # config.providers.vertex.access_token = ENV['GOOGLE_VERTEX_ACCESS_TOKEN']
+end
+```
+
 ### Provider capabilities
 
 | Provider | Forced `tool_choice` | Auto `tool_choice` fallback | JSON-object fallback | API key required |
@@ -112,6 +146,12 @@ end
 | OpenRouter | Yes | Yes (`'auto'`) | No | Yes |
 | Local | Yes | Yes (`'auto'`) | Yes (`json_object`) | No |
 | Azure OpenAI | Yes | Yes (`'auto'`) | No | Yes (`api-key` header) |
+| Mistral | Yes | Yes (`'auto'`) | No | Yes |
+| xAI | Yes | Yes (`'auto'`) | No | Yes |
+| Groq | Yes | Yes (`'auto'`) | No | Yes |
+| Cerebras | Yes | Yes (`'auto'`) | No | Yes |
+| AWS Bedrock | Yes (`toolChoice: { tool }`) | Yes (`{ auto: {} }`) | Text JSON parse fallback | Bearer key or IAM SigV4 |
+| Google Vertex AI | JSON schema (`response_mime_type`) | N/A | Native JSON mode | OAuth token or Service Account JSON |
 | Custom (`providers.add`) | Yes | Yes (`'auto'`) | No | Yes (unless overridden) |
 
 ### Per-provider settings
@@ -132,6 +172,10 @@ Provider-specific settings:
 | OpenRouter | `app_title` | `ENV['OPENROUTER_APP_TITLE']` | Optional `X-Title` attribution header. |
 | Azure OpenAI | `api_version` | `ENV['AZURE_OPENAI_API_VERSION']` or `'2024-10-21'` | Value sent in the `api-version` query parameter. |
 | Azure OpenAI | `deployment` | `ENV['AZURE_OPENAI_DEPLOYMENT']` | Alias for `default_model` (deployment name in the URL path). |
+| AWS Bedrock | `region` | `ENV['AWS_REGION']`, `ENV['AWS_DEFAULT_REGION']`, or `'us-east-1'` | AWS region for endpoint URL and SigV4 credential scope. |
+| AWS Bedrock | `access_key_id`, `secret_access_key`, `session_token` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | IAM credentials for SigV4 signing (alternative to `api_key`). |
+| Google Vertex AI | `project_id`, `location` | `GOOGLE_CLOUD_PROJECT` / service account JSON; `GOOGLE_CLOUD_LOCATION` or `'us-central1'` | GCP project and region (`'global'` uses `aiplatform.googleapis.com`). |
+| Google Vertex AI | `credentials_path`, `credentials_json`, `access_token` | `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_VERTEX_CREDENTIALS_JSON`, `GOOGLE_VERTEX_ACCESS_TOKEN` | Service Account JSON (file or string/Hash) or OAuth Bearer token. |
 
 ```ruby
 ActiveGenie.configure do |config|

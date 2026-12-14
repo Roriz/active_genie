@@ -54,6 +54,12 @@ Each provider has its own environment variable:
 | Google | `GENERATIVE_LANGUAGE_GOOGLE_API_KEY`, falling back to `GEMINI_API_KEY` |
 | OpenRouter | `OPENROUTER_API_KEY` |
 | Azure OpenAI | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` |
+| Mistral | `MISTRAL_API_KEY` |
+| xAI | `XAI_API_KEY` |
+| Groq | `GROQ_API_KEY` |
+| Cerebras | `CEREBRAS_API_KEY` |
+| AWS Bedrock | `AWS_BEARER_TOKEN_BEDROCK` or `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ `AWS_REGION`) |
+| Google Vertex AI | `GOOGLE_VERTEX_ACCESS_TOKEN` or `GOOGLE_APPLICATION_CREDENTIALS` + `GOOGLE_CLOUD_PROJECT` |
 | Local (Ollama, llama.cpp, LM Studio, vLLM) | `LOCAL_API_URL` or `OLLAMA_HOST` (no API key required) |
 
 To set keys explicitly, or to change any other default, use a configuration block somewhere in your boot sequence:

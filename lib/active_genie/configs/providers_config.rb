@@ -8,6 +8,12 @@ require_relative 'providers/deepseek_config'
 require_relative 'providers/openrouter_config'
 require_relative 'providers/local_config'
 require_relative 'providers/azure_config'
+require_relative 'providers/mistral_config'
+require_relative 'providers/xai_config'
+require_relative 'providers/groq_config'
+require_relative 'providers/cerebras_config'
+require_relative 'providers/bedrock_config'
+require_relative 'providers/vertex_config'
 
 module ActiveGenie
   module Config
@@ -21,7 +27,13 @@ module ActiveGenie
         deepseek: Providers::DeepseekConfig,
         openrouter: Providers::OpenrouterConfig,
         local: Providers::LocalConfig,
-        azure: Providers::AzureConfig
+        azure: Providers::AzureConfig,
+        mistral: Providers::MistralConfig,
+        xai: Providers::XaiConfig,
+        groq: Providers::GroqConfig,
+        cerebras: Providers::CerebrasConfig,
+        bedrock: Providers::BedrockConfig,
+        vertex: Providers::VertexConfig
       }.freeze
 
       RESERVED_KEYS = %i[default].freeze

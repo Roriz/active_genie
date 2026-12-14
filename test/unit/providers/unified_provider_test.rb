@@ -516,10 +516,10 @@ module ActiveGenie
 
       def test_custom_added_provider_routes_through_openai_compatible_provider
         config = Configuration.new({})
-        config.providers.add(:groq,
-                             api_key: 'groq_secret',
-                             api_url: 'https://api.groq.com/openai/v1',
-                             default_model: 'llama-3.3-70b-versatile')
+        config.providers.add(:together,
+                             api_key: 'together_secret',
+                             api_url: 'https://api.together.xyz/v1',
+                             default_model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo')
 
         mock_provider_instance = Minitest::Mock.new
         mock_provider_instance.expect(:function_calling, { 'test_field' => 'value' },
@@ -535,8 +535,69 @@ module ActiveGenie
 
         mock_provider_instance.verify
 
-        assert_equal :groq, received_args[1]
-        assert_equal 'llama-3.3-70b-versatile', received_args[0].llm.model
+        assert_equal :together, received_args[1]
+        assert_equal 'meta-llama/Llama-3.3-70B-Instruct-Turbo', received_args[0].llm.model
+      end
+
+      def test_routes_mistral_and_grok_models_to_their_providers
+        mistral_cfg = Configuration.new(llm: { model: 'mistral-large-latest' },
+                                        providers: { openai: { api_key: 'k' }, mistral: { api_key: 'm' } })
+        mock = Minitest::Mock.new
+        mock.expect(:function_calling, { 'test_field' => 'value' }, [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+        ActiveGenie::Providers::MistralProvider.stub(:new, mock) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION,
+                                                                   config: mistral_cfg)
+        end
+        mock.verify
+
+        xai_cfg = Configuration.new(llm: { model: 'grok-3' },
+                                    providers: { openai: { api_key: 'k' }, xai: { api_key: 'x' } })
+        mock2 = Minitest::Mock.new
+        mock2.expect(:function_calling, { 'test_field' => 'value' }, [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+        ActiveGenie::Providers::XaiProvider.stub(:new, mock2) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config: xai_cfg)
+        end
+        mock2.verify
+      end
+
+      def test_bedrock_claude_model_routes_to_bedrock_not_anthropic
+        config = Configuration.new(
+          llm: { model: 'us.anthropic.claude-haiku-4-5-20251001-v1:0' },
+          providers: {
+            anthropic: { api_key: 'anthropic_secret' },
+            bedrock: { access_key_id: 'AKIA', secret_access_key: 'SECRET', region: 'us-east-1' }
+          }
+        )
+
+        mock = Minitest::Mock.new
+        mock.expect(:function_calling, { 'test_field' => 'value' }, [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+
+        received_config = nil
+        ActiveGenie::Providers::BedrockProvider.stub(:new, lambda { |c|
+          received_config = c
+          mock
+        }) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+
+        mock.verify
+
+        assert_equal 'us.anthropic.claude-haiku-4-5-20251001-v1:0', received_config.llm.model
+      end
+
+      def test_vertex_provider_selected_when_configured_with_project_and_token
+        config = Configuration.new(
+          providers: { vertex: { project_id: 'my-proj', location: 'us-central1', access_token: 'tok' } }
+        )
+
+        mock = Minitest::Mock.new
+        mock.expect(:function_calling, { 'test_field' => 'value' }, [EXAMPLE_MESSAGES, EXAMPLE_FUNCTION])
+
+        ActiveGenie::Providers::VertexProvider.stub(:new, mock) do
+          ActiveGenie::Providers::UnifiedProvider.function_calling(EXAMPLE_MESSAGES, EXAMPLE_FUNCTION, config:)
+        end
+
+        mock.verify
       end
     end
   end

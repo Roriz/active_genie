@@ -7,6 +7,12 @@ require_relative 'deepseek_provider'
 require_relative 'openrouter_provider'
 require_relative 'local_provider'
 require_relative 'azure_provider'
+require_relative 'mistral_provider'
+require_relative 'xai_provider'
+require_relative 'groq_provider'
+require_relative 'cerebras_provider'
+require_relative 'bedrock_provider'
+require_relative 'vertex_provider'
 require_relative 'openai_compatible_provider'
 
 module ActiveGenie
@@ -20,7 +26,13 @@ module ActiveGenie
           deepseek: DeepseekProvider,
           openrouter: OpenrouterProvider,
           local: LocalProvider,
-          azure: AzureProvider
+          azure: AzureProvider,
+          mistral: MistralProvider,
+          xai: XaiProvider,
+          groq: GroqProvider,
+          cerebras: CerebrasProvider,
+          bedrock: BedrockProvider,
+          vertex: VertexProvider
         }.freeze
 
         # What a model writes when a schema forces a value it does not have: "", "null", ":null",

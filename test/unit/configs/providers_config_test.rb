@@ -48,44 +48,44 @@ module ActiveGenie
 
       def test_add_registers_custom_named_provider_subclass_and_calls_use_it
         stub_openai_style('https://gateway.example.com/v1/chat/completions')
-        config = build_config(default: :mistral)
+        config = build_config(default: :together)
 
-        config.providers.add(:mistral, GatewayConfig)
-        config.providers.mistral.api_key = 'mistral-key'
+        config.providers.add(:together, GatewayConfig)
+        config.providers.together.api_key = 'together-key'
         ActiveGenie::Lister.call('theme', config:)
 
         assert_requested(:post, 'https://gateway.example.com/v1/chat/completions',
-                         headers: { 'Authorization' => 'Bearer mistral-key' })
+                         headers: { 'Authorization' => 'Bearer together-key' })
       end
 
       def test_add_registers_custom_named_provider_from_keyword_options
-        stub_openai_style('https://api.groq.com/openai/v1/chat/completions')
-        config = build_config(default: :groq)
+        stub_openai_style('https://api.fireworks.ai/inference/v1/chat/completions')
+        config = build_config(default: :fireworks)
 
-        config.providers.add(:groq,
-                             api_key: 'groq-key',
-                             api_url: 'https://api.groq.com/openai/v1',
-                             default_model: 'llama-3.3-70b-versatile')
+        config.providers.add(:fireworks,
+                             api_key: 'fw-key',
+                             api_url: 'https://api.fireworks.ai/inference/v1',
+                             default_model: 'accounts/fireworks/models/llama-v3p3-70b-instruct')
         ActiveGenie::Lister.call('theme', config:)
 
-        assert_requested(:post, 'https://api.groq.com/openai/v1/chat/completions',
-                         headers: { 'Authorization' => 'Bearer groq-key' }) do |req|
-          assert_equal 'llama-3.3-70b-versatile', JSON.parse(req.body)['model']
+        assert_requested(:post, 'https://api.fireworks.ai/inference/v1/chat/completions',
+                         headers: { 'Authorization' => 'Bearer fw-key' }) do |req|
+          assert_equal 'accounts/fireworks/models/llama-v3p3-70b-instruct', JSON.parse(req.body)['model']
         end
       end
 
       def test_custom_provider_survives_configuration_roundtrip
         config = build_config
-        config.providers.add(:groq,
-                             api_key: 'groq-key',
-                             api_url: 'https://api.groq.com/openai/v1',
-                             default_model: 'llama-3.3-70b-versatile')
+        config.providers.add(:fireworks,
+                             api_key: 'fw-key',
+                             api_url: 'https://api.fireworks.ai/inference/v1',
+                             default_model: 'llama-3.3-70b')
 
         rebuilt = ActiveGenie::Configuration.new(config.to_h)
 
-        assert_equal 'https://api.groq.com/openai/v1', rebuilt.providers.groq.api_url
-        assert_equal 'groq-key', rebuilt.providers.groq.api_key
-        assert_equal 'llama-3.3-70b-versatile', rebuilt.providers.groq.default_model
+        assert_equal 'https://api.fireworks.ai/inference/v1', rebuilt.providers.fireworks.api_url
+        assert_equal 'fw-key', rebuilt.providers.fireworks.api_key
+        assert_equal 'llama-3.3-70b', rebuilt.providers.fireworks.default_model
       end
 
       def test_removed_provider_is_never_used_by_module_calls
@@ -106,7 +106,8 @@ module ActiveGenie
 
         config.providers.remove(%w[google anthropic])
 
-        assert_equal %i[openai deepseek openrouter local azure], config.providers.all.keys
+        assert_equal %i[openai deepseek openrouter local azure mistral xai groq cerebras bedrock vertex],
+                     config.providers.all.keys
       end
 
       def test_builtin_providers_match_the_providers_activegenie_can_call
