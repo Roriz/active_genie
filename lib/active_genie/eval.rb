@@ -15,8 +15,8 @@ module ActiveGenie
   #
   # Your app owns the data (`evals/config.yml`, and for each eval its checkpoints,
   # `evals/<name>/<timestamp>_<slug>/` with eval.rb, cases, labels and baselines); this module is the
-  # engine that runs it. Start with `rake active_genie:eval:install`
-  # and `rake "active_genie:eval:new[name]"`, then read the README it writes into evals/.
+  # engine that runs it. Start with `rake active_genie:eval:new EVAL=name`, then read the README it
+  # writes into evals/.
   module Eval
     class << self
       attr_writer :app_root
@@ -148,4 +148,5 @@ require_relative 'eval/scoreboard'
 require_relative 'eval/overview'
 require_relative 'eval/baseline'
 require_relative 'eval/labeling'
+require_relative 'eval/accept'
 require_relative 'eval/check'

@@ -12,7 +12,7 @@ module ActiveGenie
         A baseline is only compared on the cases it ran on, so a frozen checkpoint never changes.
         Undo the change (`git checkout -- evals/%<ref>s`), then make a new checkpoint and edit that:
 
-          rake "active_genie:eval:checkpoint[%<name>s,what_changes]"
+          rake active_genie:eval:checkpoint EVAL=%<name>s SLUG=what_changes
 
         It copies eval.rb, cases.jsonl, labels.jsonl and NOTICE.md into a new draft and reuses the
         cached outputs of every case that didn't change.

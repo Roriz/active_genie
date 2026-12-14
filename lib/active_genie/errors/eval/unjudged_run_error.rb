@@ -9,7 +9,7 @@ module ActiveGenie
       CODE = 'AG-E224'
       MESSAGE = 'Replicate r%<replicate>s of %<eval>s has %<count>s case(s) waiting for the judge.'
       FIX = <<~FIX
-        Run `rake active_genie:eval:full EVAL=%<eval>s` again to judge them (only the judge is
+        Run `rake active_genie:eval:save EVAL=%<eval>s` again to judge them (only the judge is
         called for cached outputs), or pass FORCE=1 to save the baseline with them unjudged.
       FIX
 

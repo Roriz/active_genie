@@ -26,11 +26,12 @@ module ActiveGenie
 
     def test_scaffolds_an_eval_that_passes_the_free_check
       output = Bundler.with_unbundled_env do
-        `cd #{@rails_app_path} && bin/rails "active_genie:eval:new[ticket_router]" && bin/rails active_genie:eval:check 2>&1`
+        `cd #{@rails_app_path} && bin/rails active_genie:eval:new EVAL=ticket_router && bin/rails active_genie:eval:check 2>&1`
       end
 
       assert_equal 1, Dir.glob("#{@rails_app_path}/evals/ticket_router/*_initial/eval.rb").size
       assert_path_exists "#{@rails_app_path}/evals/README.md"
+      assert_path_exists "#{@rails_app_path}/evals/LABELING.md"
       assert_match(/check passed/, output)
     end
   end

@@ -11,6 +11,4 @@ ActiveGenie::Eval.define 'extractor' do
 
   variant(:data) { |input| extract.call(:data, input) }
   variant(:with_explanation) { |input| extract.call(:with_explanation, input) }
-
-  grader :fields
 end

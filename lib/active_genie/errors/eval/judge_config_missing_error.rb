@@ -7,9 +7,10 @@ module ActiveGenie
     # A case needs the LLM judge, and evals/config.yml doesn't pin one (or misses its provider or model).
     class JudgeConfigMissingError < Error
       CODE = 'AG-E216'
-      MESSAGE = 'evals/config.yml has no %<missing>s, and a case needs the LLM judge.'
+      MESSAGE = 'evals/config.yml has no %<missing>s, and %<needed_by>s needs the LLM judge.'
       FIX = <<~FIX
-        Pin the judge in evals/config.yml:
+        Rubric golds and fields marked `judge: true` are graded by an LLM judge. Pin one in
+        evals/config.yml:
 
           judge:
             provider: anthropic
@@ -19,8 +20,8 @@ module ActiveGenie
         new baseline.
       FIX
 
-      def initialize(missing)
-        super(missing:)
+      def initialize(missing, needed_by = 'a case')
+        super(missing:, needed_by:)
       end
     end
   end

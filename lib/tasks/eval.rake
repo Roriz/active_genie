@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Evals for your own LLM features. See the README that `active_genie:eval:install` writes to evals/.
+# Evals for your own LLM features. See the README that `active_genie:eval:new` writes to evals/.
 #
 #   rake active_genie:eval EVAL=<name>             the dev pool (MODE=full for every case, REPEAT=n)
 #
@@ -105,7 +105,7 @@ module ActiveGenieEvalTasks
     paid = runners.sum { |r| r.estimate['cases'] }.positive? || runners.any? { |r| r.unjudged.any? }
     return true if !paid || ENV['YES'] == '1'
 
-    unless $stdin.tty? && $stdout.tty?
+    unless interactive?
       puts 'Nothing was called. Re-run with YES=1 to spend it.'
       return false
     end
@@ -115,6 +115,10 @@ module ActiveGenieEvalTasks
 
     puts 'Nothing was called.'
     false
+  end
+
+  def interactive?
+    $stdin.tty? && $stdout.tty?
   end
 
   # REPEAT=n: how many replicates to run, 1 or more.
@@ -140,36 +144,64 @@ module ActiveGenieEvalTasks
     board
   end
 
-  # With EVAL=<name>: that checkpoint's size and diversity. Without: one line per eval, for its newest
-  # checkpoint.
-  def status
-    return puts eval_lib::Overview.new(system: eval_lib::System.from_env(definition)).report.to_text if ENV['EVAL']
-
-    eval_lib.load!.each_value.sort_by(&:name).each do |definition|
-      counts = eval_lib::Store.rows(definition).map { |r| "#{r['pool'] || '-'}/#{r['status'] || '-'}" }.tally
-      system = eval_lib::System.from_env(definition)
-      state = eval_lib::Checkpoint.frozen?(definition.dir) ? 'frozen' : 'draft'
-      saved = system.baseline_replicates.any? ? "baseline for #{system.name}" : "no baseline for #{system.name}"
-      puts format('%-28s %s (%s): %s; %s', definition.name, definition.checkpoint, state,
-                  counts.sort.map { |k, n| "#{k} #{n}" }.join(', '), saved)
+  # What `check` prints before its checks. With EVAL=<name>: that checkpoint's size and diversity.
+  # Without: one line per eval, for its newest checkpoint.
+  def status(only)
+    if only && only != 'all'
+      return eval_lib::Overview.new(system: eval_lib::System.from_env(eval_lib.fetch(only))).report.to_text
     end
+
+    eval_lib.load!.each_value.sort_by(&:name).map { |definition| status_line(definition) }.join("\n")
   end
 
-  # Promotes the full run to the checkpoint's baseline, which freezes it. Rows still waiting for labels
-  # are left out of it, and from then on only a new checkpoint can label them, so they are listed.
+  def status_line(definition)
+    rows = eval_lib::Store.rows(definition)
+    pools = rows.map { |r| r['pool'] }.tally
+    statuses = rows.map { |r| r['status'] }.tally
+    parts = { 'without gold' => statuses['no_gold'].to_i, 'with labels that disagree' => statuses['disagreed'].to_i,
+              'left out' => rows.count { |r| !eval_lib::Store.runs?(r) } }
+    details = parts.select { |_label, n| n.positive? }.map { |label, n| "#{n} #{label}" }
+    system = eval_lib::System.from_env(definition)
+    state = eval_lib::Checkpoint.frozen?(definition.dir) ? 'frozen' : 'draft'
+    saved = system.baseline_replicates.any? ? "baseline for #{system.name}" : "no baseline for #{system.name}"
+    format('%-24s %s (%s): %d cases (%d dev, %d test)%s; %s', definition.name, definition.checkpoint, state,
+           rows.size, pools['dev'].to_i, pools['test'].to_i, details.any? ? ", #{details.join(', ')}" : '', saved)
+  end
+
+  # Saves the checkpoint's baseline, which freezes it. It first runs what the baseline is missing
+  # (Baseline::REPLICATES complete full runs), after the same question as a run.
   def save
     definition = self.definition
+    check!(definition.ref)
     system = eval_lib::System.from_env(definition)
-    saved_by = ENV['BY'] || eval_lib.git('config', 'user.name')
     items = eval_lib::Selection.call(definition, 'full')
-    waiting = eval_lib::Baseline.save!(system, items, saved_by:, force: ENV['FORCE'] == '1')
-    puts "Saved the baseline of #{definition.ref} for #{system.name}. The checkpoint is frozen now."
-    return if waiting.empty?
+    force = ENV['FORCE'] == '1'
+    eval_lib::Baseline.ready!(system, items, force:) # before anything is spent
+    return unless complete?(system, items)
 
-    puts "WARN  #{waiting.size} row(s) still wait for labels and are left out of this baseline: " \
-         "#{waiting.map { |r| "#{r['id']} (#{r['status']})" }.join(', ')}",
-         '      To label them, start a new checkpoint: ' \
-         "rake \"active_genie:eval:checkpoint[#{definition.name},labeled]\""
+    disagreed = eval_lib::Baseline.save!(system, items, saved_by: ENV['BY'] || eval_lib.git('config', 'user.name'),
+                                                        force:)
+    puts "Saved the baseline of #{definition.ref} for #{system.name}. The checkpoint is frozen now."
+    return if disagreed.empty?
+
+    puts "WARN  #{disagreed.size} case(s) were saved on the first label, where the labels disagree: " \
+         "#{disagreed.map { |r| r['id'] }.join(', ')}. To settle them later, start a new checkpoint: " \
+         "rake active_genie:eval:checkpoint EVAL=#{definition.name} SLUG=settled"
+  end
+
+  # Runs the full runs a baseline still needs, or returns false when the answer is no.
+  def complete?(system, items)
+    runners = (1..eval_lib::Baseline::REPLICATES).map { |r| eval_lib::Runner.new(system:, items:, replicate: r) }
+    return true if runners.none? { |r| r.pending.any? || r.unjudged.any? }
+
+    runners.each(&:check_providers!)
+    plan = eval_lib::Overview.new(system:).plan(mode: 'full', runners:).to_text
+    puts "A baseline needs #{runners.size} complete full runs, to tell a real change from noise. " \
+         'This runs what is missing, then saves:', '', plan, ''
+    return false unless confirmed?(runners)
+
+    runners.each { |runner| runner.run!(judge: true) }
+    true
   end
 
   # Copies the newest checkpoint of an eval into a new draft and prints what differs (nothing yet).
@@ -180,21 +212,69 @@ module ActiveGenieEvalTasks
          'Edit it, then `rake active_genie:eval:check` shows the diff against the checkpoint before it.'
   end
 
-  # Compares the blind passes with the gold. Statuses are computed every time a checkpoint is read, so
-  # this only reports them, with the fields that wait for a person.
-  def label
+  # What a blind labeler gets: the cases still missing a pass, their input and the answer's shape.
+  def blind
     definition = self.definition
-    raise eval_lib::CustomGraderLabelingError, definition.ref if definition.custom_grader?
+    cases = eval_lib::Labeling.blind(definition)
+    return puts("#{definition.ref}: every case has its labels. Nothing to label.") if cases.empty?
 
-    result = eval_lib::Labeling.statuses(definition)
-    waiting = result.count('draft').positive? ? ", #{result.count('draft')} still waiting for a blind pass" : ''
-    dropped = result.count('dropped').positive? ? ", #{result.count('dropped')} dropped as unclear" : ''
-    puts "#{definition.ref}: #{result.count('confirmed')} confirmed, #{result.count('queued')} waiting for a " \
-         "decision#{dropped}#{waiting}"
-    result.queue.each do |q|
-      puts "  #{q['id']}.#{q['field']}: gold #{JSON.generate(q['gold'])} | A #{q['pass_a'].inspect} | B #{q['pass_b'].inspect}"
+    labels = definition.path('labels.jsonl').delete_prefix("#{eval_lib.app_root}/")
+    puts "#{definition.ref}: #{cases.size} case(s) to label. Follow evals/LABELING.md. For each case, append one line " \
+         "to #{labels}:", '  {"id": "<id>", "pass": "<pass>", "labeler": "<your name>", "values": <your answer>}', ''
+    cases.each do |row|
+      puts "case #{row['id']}, pass #{row['pass']}", "  input:  #{JSON.generate(row['input'])}"
+      puts "  twin:   #{JSON.generate(row['twin'])} (merged over the input: answer for both)" if row['twin']
+      puts "  values: #{row['values']}", ''
     end
-    puts 'Settle a queued row: edit its gold if needed and set "status": "decided".' if result.count('queued').positive?
+  end
+
+  # Shows each case without a gold with its last output, and stores the ones you accept as their gold.
+  def accept(input: $stdin, output: $stdout)
+    definition = self.definition
+    accept = eval_lib::Accept.new(system: eval_lib::System.from_env(definition), variant: variant(definition))
+    candidates = accept.candidates
+    return output.puts("#{definition.ref}: every case has a gold. Nothing to accept.") if accept.items.empty?
+
+    if accept.unrun.any?
+      output.puts "#{accept.unrun.size} case(s) without a gold have no output for this code yet: run " \
+                  "`rake active_genie:eval EVAL=#{definition.name} MODE=full` to see them."
+    end
+    return if candidates.empty?
+
+    unless interactive?
+      abort 'active_genie:eval:accept asks about each case, so it needs a terminal. Run it in one, or have two ' \
+            'agents label the cases instead (evals/LABELING.md).'
+    end
+
+    review(accept, candidates, input:, output:)
+  end
+
+  def variant(definition)
+    name = ENV.fetch('VARIANT', nil)
+    return name if name.nil? || definition.variants.key?(name)
+
+    abort "VARIANT=#{name} is not a variant of #{definition.name} (variants: #{definition.variants.keys.join(', ')})"
+  end
+
+  def review(accept, candidates, input:, output:)
+    accepted = 0
+    candidates.each_with_index do |candidate, index|
+      output.puts '', "[#{index + 1}/#{candidates.size}] #{candidate.item.id}#{" (variant #{accept.variant})" if accept.variant}",
+                  "  input:     #{JSON.generate(candidate.item.input)}"
+      next output.puts("  #{candidate.problem}") if candidate.problem
+
+      output.puts "  output:    #{JSON.generate(candidate.output)}"
+      output.puts "  reasoning: #{candidate.reasoning}" if candidate.reasoning
+      output.puts "  gold:      #{JSON.generate(candidate.gold)}"
+      output.print '[a]ccept / [s]kip / [q]uit: '
+      answer = input.gets.to_s.strip.downcase
+      break if answer.start_with?('q')
+      next unless answer.start_with?('a')
+
+      accept.accept!(candidate)
+      accepted += 1
+    end
+    output.puts '', "Accepted #{accepted}: their gold is in labels.jsonl now (labeler \"you\")."
   end
 end
 
@@ -208,26 +288,22 @@ namespace :active_genie do
   end
 
   namespace :eval do
-    desc 'Free: check evals/config.yml, the checkpoints, and each eval.rb, cases.jsonl and labels.jsonl. ' \
-         'EVAL=<name> for one'
+    desc 'Free: each eval\'s cases and baselines, then the checks of evals/config.yml, the checkpoints, eval.rb, ' \
+         'cases.jsonl and labels.jsonl. EVAL=<name> for one, with its size and diversity'
     task check: :environment do
-      check = ActiveGenieEvalTasks.eval_lib::Check.new.run(only: ENV.fetch('EVAL', nil))
+      only = ENV.fetch('EVAL', nil)
+      check = ActiveGenieEvalTasks.eval_lib::Check.new.run(only:)
+      ActiveGenieEvalTasks.guard { puts ActiveGenieEvalTasks.status(only), '' } if check.ok?
       puts check.report
       exit 1 unless check.ok?
     end
 
-    desc 'Free: start a new draft checkpoint of an eval from its newest one. ' \
-         'Usage: active_genie:eval:checkpoint[name,slug]'
+    desc 'Free: start a new draft checkpoint from the newest one. EVAL=<name> SLUG=<what_changes>'
     task :checkpoint, %i[name slug] => :environment do |_t, args|
       name = args[:name] || ENV.fetch('EVAL') do
-        abort 'Usage: rake "active_genie:eval:checkpoint[ticket_router,more_refunds]"'
+        abort 'Usage: rake active_genie:eval:checkpoint EVAL=ticket_router SLUG=more_refunds'
       end
-      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.checkpoint(name, args[:slug]) }
-    end
-
-    desc 'Free: each eval\'s newest checkpoint, its cases and baselines; EVAL=<name> for its size and diversity'
-    task status: :environment do
-      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.status }
+      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.checkpoint(name, args[:slug] || ENV.fetch('SLUG', nil)) }
     end
 
     desc 'Paid: the dev pool of EVAL=<name> against its baseline -> GO / LOOK / STOP (asks first)'
@@ -235,7 +311,7 @@ namespace :active_genie do
       ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.run('quick', replicates: ActiveGenieEvalTasks.replicates) }
     end
 
-    desc 'Paid: every case of EVAL=<name>. REPEAT=3 measures the noise floor (asks first)'
+    desc 'Paid: every case of EVAL=<name>. REPEAT=n runs it n times (asks first)'
     task full: :environment do
       ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.run('full', replicates: ActiveGenieEvalTasks.replicates) }
     end
@@ -250,24 +326,21 @@ namespace :active_genie do
       end
     end
 
-    desc 'Free: promote the complete full run of EVAL=<name> to its baseline, which freezes the checkpoint. BY=name'
+    desc 'Save the baseline of EVAL=<name>, which freezes the checkpoint. Runs what is missing first ' \
+         '(paid, asks first). BY=name'
     task save: :environment do
       ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.save }
     end
 
-    desc 'Free: print the drafts of EVAL=<name> without their gold, for a blind labeler'
+    desc 'Free: print the cases of EVAL=<name> still missing a label, without gold or outputs, for a blind labeler'
     task blind: :environment do
-      ActiveGenieEvalTasks.guard do
-        lib = ActiveGenieEvalTasks.eval_lib
-        lib::Labeling.blind(ActiveGenieEvalTasks.definition).each do |row|
-          puts JSON.generate(row)
-        end
-      end
+      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.blind }
     end
 
-    desc 'Free: report how the blind labels of EVAL=<name> compare with the gold, and what waits for a decision'
-    task label: :environment do
-      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.label }
+    desc 'Free: show each case of EVAL=<name> without a gold, with its last output, and accept it as the gold. ' \
+         'VARIANT=name'
+    task accept: :environment do
+      ActiveGenieEvalTasks.guard { ActiveGenieEvalTasks.accept }
     end
   end
 end

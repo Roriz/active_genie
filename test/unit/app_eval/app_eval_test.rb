@@ -32,7 +32,7 @@ class AppEvalTest < Minitest::Test
     Eval.reset!
     Eval.app_root = @app
     @io = StringIO.new
-    capture_io { EvalInstallTasks.invoke('install') }
+    EvalInstallTasks.config!
     File.write(File.join(@app, 'router.rb'), 'v1')
     @answers = { 'refund me' => { 'intent' => 'refund' }, 'where is it' => { 'intent' => 'delivery' } }
   end
@@ -94,6 +94,26 @@ class AppEvalTest < Minitest::Test
 
     assert_in_delta 0.5, row[:rate], 1e-9, 'where_is_it fails as a case on one wrong field'
     assert_in_delta 0.75, row[:fields], 1e-9, 'three of its four fields are right'
+  end
+
+  # Cases without a gold run, so their outputs can be read, but they never count.
+  def test_a_case_without_gold_runs_is_left_out_of_the_rate_and_listed
+    define_router
+    gold = { 'fields' => { 'intent' => { 'present' => true, 'check' => 'eq', 'value' => 'refund' } } }
+    write_dataset('router', [{ 'id' => 'refund_me', 'pool' => 'dev', 'input' => { 'text' => 'refund me' }, 'gold' => gold },
+                             { 'id' => 'where_is_it', 'pool' => 'dev', 'input' => { 'text' => 'where is it' } },
+                             { 'id' => 'split', 'pool' => 'dev', 'input' => { 'text' => 'refund me' } }])
+    write_labels('router', [{ 'id' => 'split', 'pass' => 'a', 'values' => { 'intent' => 'refund' } },
+                            { 'id' => 'split', 'pass' => 'b', 'values' => { 'intent' => 'billing' } }])
+    items = Eval::Selection.call(router, 'quick')
+    run_cases(items)
+    report = board(items).report
+
+    assert_equal %w[refund_me split where_is_it], items.map(&:id).sort
+    assert_path_exists runner(items).record_path(items.find { |i| i.id == 'where_is_it' }), 'it ran'
+    assert_match(%r{pass rate: 100\.0% .* \(2/2\)}, report)
+    assert_match(/NO GOLD 1 case\(s\) have no gold yet and don't count: where_is_it/, report)
+    assert_match(/DISAGREE 1 case\(s\) have labels that disagree, graded on the first label: split/, report)
   end
 
   def test_the_call_block_gets_a_context_and_results_keep_their_reasoning
@@ -229,49 +249,6 @@ class AppEvalTest < Minitest::Test
     assert_equal({ 'got' => 'refund' }, grade.detail)
   end
 
-  def test_a_drafted_rows_status_is_computed_from_its_labels_and_never_written
-    define_router
-    gold = { 'fields' => { 'intent' => { 'present' => true, 'check' => 'eq', 'value' => 'refund' } } }
-    row = ->(id, status) { { 'id' => id, 'pool' => 'test', 'status' => status, 'input' => { 'text' => id }, 'gold' => gold }.compact }
-    write_dataset('router', [row.call('agreed', 'draft'), row.call('split', 'draft'), row.call('half', 'draft'),
-                             row.call('settled', 'decided'), row.call('plain', nil)])
-    cases = File.read(Eval.path('router', CHECKPOINT, 'cases.jsonl'))
-
-    assert_equal(%w[agreed split half], Eval::Labeling.blind(router).map { |r| r['id'] }, 'no pass yet: all three are drafts')
-
-    label = ->(id, pass, intent) { { 'id' => id, 'pass' => pass, 'values' => { 'intent' => intent } } }
-    write_labels('router', [
-                   label.call('agreed', 'a', 'Refund'), label.call('agreed', 'b', 'refund'),
-                   label.call('split', 'a', 'refund'), label.call('split', 'b', 'billing'),
-                   label.call('half', 'a', 'refund'), label.call('settled', 'a', 'billing'),
-                   label.call('settled', 'b', 'billing'), label.call('plain', 'a', 'billing')
-                 ])
-
-    assert_equal([{ 'id' => 'half', 'input' => { 'text' => 'half' }, 'fields' => ['intent'] }], Eval::Labeling.blind(router))
-    result = Eval::Labeling.statuses(router)
-
-    assert_equal([1, 1, 1], %w[confirmed queued draft].map { |s| result.count(s) })
-    assert_equal(%w[split], result.queue.map { |q| q['id'] })
-    assert_equal(%w[confirmed queued draft decided] + [nil], Eval::Store.rows(router).map { |r| r['status'] })
-    assert_equal(%w[agreed settled plain], Eval::Store.cases(router).map { |r| r['id'] })
-    assert_equal cases, File.read(Eval.path('router', CHECKPOINT, 'cases.jsonl')), 'cases.jsonl is never rewritten'
-  end
-
-  def test_the_label_task_reports_and_writes_nothing
-    define_router
-    gold = { 'fields' => { 'intent' => { 'present' => true, 'check' => 'eq', 'value' => 'refund' } } }
-    write_dataset('router', [{ 'id' => 'split', 'pool' => 'test', 'status' => 'draft', 'input' => {}, 'gold' => gold }])
-    write_labels('router', [{ 'id' => 'split', 'pass' => 'a', 'values' => { 'intent' => 'refund' } },
-                            { 'id' => 'split', 'pass' => 'b', 'values' => { 'intent' => 'billing' } }])
-    files = Dir.glob(Eval.path('**', '*'))
-
-    out = with_env('EVAL' => 'router') { capture_io { EvalTasks.invoke('label') }.first }
-
-    assert_match %r{\Arouter/#{CHECKPOINT}: 0 confirmed, 1 waiting for a decision\n}, out
-    assert_match(/split\.intent: gold .* \| A "refund" \| B "billing"/, out)
-    assert_equal files, Dir.glob(Eval.path('**', '*'))
-  end
-
   def test_check_finds_broken_data
     define_router
     write_dataset('router', [
@@ -280,6 +257,7 @@ class AppEvalTest < Minitest::Test
                     { 'id' => 'odd_status', 'pool' => 'dev', 'status' => 'exclude', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } },
                     { 'id' => 'computed', 'pool' => 'dev', 'status' => 'confirmed', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } },
                     { 'id' => 'no_pool', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } },
+                    { 'id' => 'bad_pool', 'pool' => 'train', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } },
                     { 'id' => 'ok', 'pool' => 'dev', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } }
                   ])
     write_labels('router', [{ 'id' => 'gone', 'pass' => 'a' }])
@@ -289,9 +267,10 @@ class AppEvalTest < Minitest::Test
 
     refute_predicate check, :ok?
     assert_match %r{router/typo: unknown or missing check for a}, errors
-    assert_match %r{router/odd_status: status must be one of draft, decided, excluded}, errors
-    assert_match %r{router/computed: status must be one of .*queued, confirmed, dropped are computed from labels.jsonl}, errors
-    assert_match %r{router/no_pool: pool must be dev or test}, errors
+    assert_match %r{router/odd_status: status must be decided or excluded \(or absent\)}, errors
+    assert_match %r{router/computed: status must be .*one_label, agreed, disagreed, dropped are computed from labels.jsonl}, errors
+    assert_match %r{router/bad_pool: pool must be dev or test \(or absent\)}, errors
+    refute_match %r{router/no_pool}, errors, 'a row without a pool gets one'
     assert_match %r{router/ok: id appears 2 times in cases.jsonl}, errors
     assert_match %r{router/labels.jsonl: gone is not a row of cases.jsonl}, errors
     refute_includes Eval::Store.cases(router).map { |r| r['id'] }, 'odd_status', 'a status typo keeps the row out'
@@ -327,21 +306,23 @@ class AppEvalTest < Minitest::Test
     assert_match(/noise floor: 0\.0% of 1 cases flip/, board(items).report)
   end
 
-  def test_an_unjudged_label_is_queued_not_dropped
+  # Only the judge could accept "money back": that's not a known disagreement, so the row isn't dropped.
+  def test_an_unjudged_label_runs_as_a_disagreement_and_is_not_dropped
     define_router
     spec = { 'present' => true, 'check' => 'eq', 'value' => 'refund', 'judge' => true, 'question' => 'What?' }
-    write_dataset('router', [{ 'id' => 'x', 'pool' => 'dev', 'status' => 'draft', 'on_disagreement' => 'drop',
+    write_dataset('router', [{ 'id' => 'x', 'pool' => 'dev', 'on_disagreement' => 'drop',
                                'input' => {}, 'gold' => { 'fields' => { 'intent' => spec } } }])
     write_labels('router', [{ 'id' => 'x', 'pass' => 'a', 'values' => { 'intent' => 'money back' } },
                             { 'id' => 'x', 'pass' => 'b', 'values' => { 'intent' => 'refund' } }])
 
-    assert_equal 1, Eval::Labeling.statuses(router).count('queued')
+    assert_equal 1, Eval::Labeling.statuses(router).count('disagreed')
+    assert_equal(%w[x], Eval::Store.cases(router).map { |r| r['id'] })
   end
 
   def test_on_disagreement_drop_drops_a_row_a_pass_disagreed_on
     define_router
     gold = { 'fields' => { 'intent' => { 'present' => true, 'check' => 'eq', 'value' => 'refund' } } }
-    write_dataset('router', [{ 'id' => 'x', 'pool' => 'dev', 'status' => 'draft', 'on_disagreement' => 'drop',
+    write_dataset('router', [{ 'id' => 'x', 'pool' => 'dev', 'on_disagreement' => 'drop',
                                'input' => {}, 'gold' => gold }])
     write_labels('router', [{ 'id' => 'x', 'pass' => 'a', 'values' => { 'intent' => 'billing' } },
                             { 'id' => 'x', 'pass' => 'b', 'values' => { 'intent' => 'refund' } }])
@@ -362,7 +343,8 @@ class AppEvalTest < Minitest::Test
     errors = Eval::Check.new.run.errors.join("\n")
 
     ['a: between', 'b: near', 'c: regex', 'd: gte'].each { |field| assert_includes errors, field }
-    assert_match %r{grades with the judge, but evals/config.yml has no judge}, errors
+    assert_match %r{evals/config.yml has no judge: \{ provider, model \}, and router/bad \(a rubric gold or a `judge: true` field\) needs the LLM judge}, errors
+    assert_includes errors, "judge:\n      provider: anthropic", 'the error shows the config that fixes it'
     assert_match(/no eval "nope" in evals/, Eval::Check.new.run(only: 'nope').errors.join)
     assert_nil runner([]).estimate['usd'], 'a price list left empty reads as no price'
   end

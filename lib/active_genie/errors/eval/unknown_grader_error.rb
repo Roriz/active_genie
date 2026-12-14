@@ -9,8 +9,9 @@ module ActiveGenie
       CODE = 'AG-E210'
       MESSAGE = '%<eval>s: unknown grader %<grader>s.'
       FIX = <<~FIX
-        Set `grader` in evals/%<eval>s/eval.rb to :fields, :band, :list, :rubric or :winner, or pass a
-        block `{ |output, gold, row| ... }` that returns true, false or a Hash with "pass".
+        Remove `grader` from evals/%<eval>s/<checkpoint>/eval.rb: the gold's shape picks the grader.
+        Or set it to :fields, :band, :list, :rubric or :winner, or pass a block
+        `{ |output, gold, row| ... }` that returns true, false or a Hash with "pass".
       FIX
 
       def initialize(eval_name, grader)

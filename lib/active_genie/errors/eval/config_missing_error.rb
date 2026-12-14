@@ -9,8 +9,9 @@ module ActiveGenie
       CODE = 'AG-E201'
       MESSAGE = '%<path>s is missing, so there is no eval setup to read.'
       FIX = <<~FIX
-        Run `rake active_genie:eval:install` from the app root. It writes evals/config.yml,
-        evals/README.md and evals/.gitignore, and never overwrites a file.
+        Start an eval from the app root: `rake active_genie:eval:new EVAL=ticket_router`. It writes
+        evals/config.yml (every setting in it is optional), the guides and the eval's first checkpoint,
+        and never overwrites a file.
       FIX
 
       def initialize(path)

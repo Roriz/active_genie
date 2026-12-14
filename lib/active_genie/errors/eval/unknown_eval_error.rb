@@ -10,7 +10,7 @@ module ActiveGenie
       MESSAGE = 'There is no eval %<name>s in evals/ (evals: %<known>s).'
       FIX = <<~FIX
         Pass one of those names as EVAL=<name>, or start a new eval with
-        `rake "active_genie:eval:new[%<suggestion>s]"`.
+        `rake active_genie:eval:new EVAL=%<suggestion>s`.
       FIX
 
       def initialize(name, known)

@@ -96,7 +96,7 @@ module ActiveGenie
       end
 
       def header
-        base = @baseline ? baseline_description : 'none yet in this checkpoint (run eval:full on main, then eval:save)'
+        base = @baseline ? baseline_description : "none yet (rake active_genie:eval:save EVAL=#{@definition.name})"
         Report.new.line("ActiveGenie eval - #{@mode} - #{@system.describe}").line("baseline: #{base}")
       end
 
@@ -233,7 +233,23 @@ module ActiveGenie
         if unjudged.positive?
           lines << "UNJUDGED #{unjudged} case(s) wait for the judge and count as failures (a confirmed run judges them)"
         end
-        section('Problems', lines)
+        section('Problems', lines + label_lines)
+      end
+
+      # The cases without a gold (they ran, but count nowhere) and the ones whose labels disagree.
+      def label_lines
+        no_gold = @items.reject(&:gold).map(&:id).uniq # once per case, not per variant
+        disagreed = @items.select { |item| item.case['status'] == 'disagreed' }.map(&:id).uniq
+        lines = []
+        if no_gold.any?
+          lines << "NO GOLD #{no_gold.size} case(s) have no gold yet and don't count: #{no_gold.join(', ')} " \
+                   "(label them with evals/LABELING.md, or rake active_genie:eval:accept EVAL=#{@definition.name})"
+        end
+        if disagreed.any?
+          lines << "DISAGREE #{disagreed.size} case(s) have labels that disagree, graded on the first label: " \
+                   "#{disagreed.join(', ')}"
+        end
+        lines
       end
 
       # With a baseline: what broke or got fixed. Without one: every failing case.

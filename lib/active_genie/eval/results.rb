@@ -2,7 +2,8 @@
 
 module ActiveGenie
   module Eval
-    # Grades the cached records of one run (or baseline) replicate against the rows' gold.
+    # Grades the cached records of one run (or baseline) replicate against the rows' gold. A case with
+    # no gold yet is left out: it runs, so its output can be read, but it never counts.
     class Results
       Row = Struct.new(:item, :record, :grade, keyword_init: true) do
         def pass? = grade.pass
@@ -12,10 +13,9 @@ module ActiveGenie
       attr_reader :rows
 
       def self.load(definition, root, items, replicate: 1)
-        rows = items.map do |item|
+        rows = items.select(&:gold).map do |item|
           record = item.cached_record(File.join(root, "r#{replicate}", item.file))
-          gold = item.gold || raise(MissingGoldError.new(definition.ref, item.id))
-          Row.new(item:, record:, grade: Graders.grade(definition, gold, record))
+          Row.new(item:, record:, grade: Graders.grade(definition, item.gold, record))
         end
         new(rows)
       end

@@ -16,7 +16,7 @@ class AppEvalVariantsTwinsTest < Minitest::Test
     @app = Dir.mktmpdir
     Eval.reset!
     Eval.app_root = @app
-    capture_io { EvalInstallTasks.invoke('install') }
+    EvalInstallTasks.config!
     File.write(File.join(@app, 'picker.rb'), 'v1')
     @io = StringIO.new
   end
@@ -79,13 +79,13 @@ class AppEvalVariantsTwinsTest < Minitest::Test
 
   def test_labeling_winner_and_twin_rows
     write_eval('picker', "ActiveGenie::Eval.define('picker') { call { |i| i }\n grader :winner\n watch 'picker.rb' }\n",
-               [row('one', 'a', status: 'draft'), row('two', 'b', status: 'draft')])
+               [row('one', 'a'), row('two', 'b')])
     label = ->(id, pass, winner) { { 'id' => id, 'pass' => pass, 'values' => { 'winner' => winner } } }
     Eval::Store.write_jsonl(File.join(@app, 'evals', 'picker', CHECKPOINT, 'labels.jsonl'),
                             [label.call('one', 'a', 'a'), label.call('one', 'b', 'a'),
                              label.call('two', 'a', 'b'), label.call('two', 'b', 'a')])
 
-    assert_equal([1, 1], %w[confirmed queued].map { |s| Eval::Labeling.statuses(Eval.fetch('picker')).count(s) })
+    assert_equal([1, 1], %w[agreed disagreed].map { |s| Eval::Labeling.statuses(Eval.fetch('picker')).count(s) })
 
     Eval::Store.write_jsonl(File.join(@app, 'evals', 'picker', CHECKPOINT, 'labels.jsonl'), [label.call('one', 'a', 'A')])
     assert_raises(Eval::InvalidWinnerLabelError, 'a broken label is not a silent disagreement') do
@@ -103,10 +103,10 @@ class AppEvalVariantsTwinsTest < Minitest::Test
 
   def test_a_blind_labeler_sees_the_twin_and_a_pending_twin_verdict_is_unjudged
     write_eval('scorer', "ActiveGenie::Eval.define('scorer') { call { |i| 1 }\n grader :band\n watch 'picker.rb' }\n",
-               [twin_row.merge('status' => 'draft')])
+               [twin_row.except('gold')])
 
-    assert_equal [{ 'id' => 'wordy', 'input' => { 'text' => 'plain' }, 'twin' => { 'text' => 'plain!!' },
-                    'fields' => ['score'] }], Eval::Labeling.blind(Eval.fetch('scorer'))
+    assert_equal [{ 'id' => 'wordy', 'input' => { 'text' => 'plain' }, 'twin' => { 'text' => 'plain!!' }, 'pass' => 'a',
+                    'values' => '{"score": {"text": <number>, "twin": <number>}}' }], Eval::Labeling.blind(Eval.fetch('scorer'))
     assert_predicate Eval::Graders::Grade.new(pass: false, detail: { 'score' => 50, 'twin' => { 'outcome' => 'unjudged' } }),
                      :unjudged?
   end
@@ -141,9 +141,8 @@ class AppEvalVariantsTwinsTest < Minitest::Test
 
   private
 
-  def row(id, winner, status: nil)
-    { 'id' => id, 'pool' => 'test', 'status' => status, 'input' => { 'answer' => winner },
-      'gold' => { 'winner' => winner } }.compact
+  def row(id, winner)
+    { 'id' => id, 'pool' => 'test', 'input' => { 'answer' => winner }, 'gold' => { 'winner' => winner } }
   end
 
   def twin_row

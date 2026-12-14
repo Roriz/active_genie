@@ -52,8 +52,8 @@ module ActiveGenie
         # Whether grading this gold can ask the judge: every rubric row, and a `fields` gold with a
         # `judge: true` field (asked when its check fails).
         def asks?(definition, gold)
-          return false if definition.custom_grader?
-          return true if definition.grader == 'rubric'
+          return false if definition.custom_grader? || !gold.is_a?(Hash)
+          return true if Graders.kind(definition, gold) == 'rubric'
 
           fields = gold['fields'] if gold.is_a?(Hash)
           fields.is_a?(Hash) && fields.values.any? { |spec| spec.is_a?(Hash) && spec['judge'] }

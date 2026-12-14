@@ -43,9 +43,9 @@ module ActiveGenie
       Eval::UnknownCheckError => -> { Eval::UnknownCheckError.new('equals') },
       Eval::UnknownListCheckError => -> { Eval::UnknownListCheckError.new('top_any') },
       Eval::UnknownModeError => -> { Eval::UnknownModeError.new('fast') },
-      Eval::MissingGoldError => -> { Eval::MissingGoldError.new('router', 'refund_me') },
+      Eval::MissingGoldError => -> { Eval::MissingGoldError.new('router', %w[refund_me]) },
       Eval::InvalidJsonlError => -> { Eval::InvalidJsonlError.new('evals/router/20260101000000_initial/cases.jsonl', 3, 'unexpected token') },
-      Eval::JudgeConfigMissingError => -> { Eval::JudgeConfigMissingError.new('judge: { model }') },
+      Eval::JudgeConfigMissingError => -> { Eval::JudgeConfigMissingError.new('judge: { model }', 'router/late') },
       Eval::MalformedJudgeAnswerError => -> { Eval::MalformedJudgeAnswerError.new(model: 'j', kind: 'rubric', answer: {}) },
       Eval::InvalidLabelPassError => -> { Eval::InvalidLabelPassError.new('router', %w[c]) },
       Eval::CustomGraderLabelingError => -> { Eval::CustomGraderLabelingError.new('router') },
@@ -58,7 +58,9 @@ module ActiveGenie
       Eval::JudgeProviderWithoutApiKeyError => -> { Eval::JudgeProviderWithoutApiKeyError.new('anthropic', %i[openai]) },
       Eval::FrozenCheckpointChangedError => -> { Eval::FrozenCheckpointChangedError.new('router/20260101000000_initial', %w[cases.jsonl]) },
       Eval::InvalidCheckpointSlugError => -> { Eval::InvalidCheckpointSlugError.new('router', nil) },
-      Eval::UnknownCheckpointError => -> { Eval::UnknownCheckpointError.new('router', '2025', %w[20260101000000_initial]) }
+      Eval::UnknownCheckpointError => -> { Eval::UnknownCheckpointError.new('router', '2025', %w[20260101000000_initial]) },
+      Eval::UnknownGoldShapeError => -> { Eval::UnknownGoldShapeError.new('router/refund_me', { 'expected' => 'refund' }) },
+      Eval::MixedGoldShapesError => -> { Eval::MixedGoldShapesError.new('router', { 'fields' => %w[a], 'band' => %w[b] }) }
     }.freeze
 
     def errors
