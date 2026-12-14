@@ -4,6 +4,10 @@ require_relative 'openai_provider'
 require_relative 'anthropic_provider'
 require_relative 'google_provider'
 require_relative 'deepseek_provider'
+require_relative 'openrouter_provider'
+require_relative 'local_provider'
+require_relative 'azure_provider'
+require_relative 'openai_compatible_provider'
 
 module ActiveGenie
   module Providers
@@ -13,7 +17,10 @@ module ActiveGenie
           openai: OpenaiProvider,
           anthropic: AnthropicProvider,
           google: GoogleProvider,
-          deepseek: DeepseekProvider
+          deepseek: DeepseekProvider,
+          openrouter: OpenrouterProvider,
+          local: LocalProvider,
+          azure: AzureProvider
         }.freeze
 
         # What a model writes when a schema forces a value it does not have: "", "null", ":null",
@@ -23,11 +30,11 @@ module ActiveGenie
         def function_calling(messages, function, config: {})
           model, provider_name = model_and_provider_by(config)
 
-          provider = provider_class(provider_name)
+          provider = build_provider(provider_name, config)
 
           config.llm.model = model
 
-          response = provider.new(config).function_calling(messages, function)
+          response = provider.function_calling(messages, function)
 
           normalize_response(response, function)
         end
@@ -52,8 +59,12 @@ module ActiveGenie
         end
         # rubocop:enable Metrics/AbcSize, Metrics/PerceivedComplexity, Metrics/CyclomaticComplexity
 
-        def provider_class(provider_name)
-          PROVIDER_NAME_TO_PROVIDER[provider_name&.to_sym] || raise(WithoutAvailableProviderError)
+        def build_provider(provider_name, config)
+          name = provider_name&.to_sym
+          return PROVIDER_NAME_TO_PROVIDER[name].new(config) if PROVIDER_NAME_TO_PROVIDER.key?(name)
+          return OpenaiCompatibleProvider.new(config, provider_name: name) if name && config.providers.all.key?(name)
+
+          raise WithoutAvailableProviderError
         end
 
         # Only the user's own default raises when it can't be called: a module's recommended model whose
@@ -81,7 +92,10 @@ module ActiveGenie
 
         def infer_from_partial(config, model, provider_name)
           provider_name ||= config.providers.provider_name_by_model(model) if model
-          model ||= config.providers.valid[provider_name.to_sym]&.default_model if provider_name
+          if provider_name
+            provider_cfg = config.providers.valid[provider_name.to_sym] || config.providers.all[provider_name.to_sym]
+            model ||= provider_cfg&.default_model
+          end
 
           [model, provider_name]
         end

@@ -86,8 +86,10 @@ The codes come in three groups: `AG-E0xx` for configuration, `AG-E1xx` for provi
 
 **Raised when** a module is called and no provider has an API key.
 
-**How to fix:** set the key of at least one provider, from its environment variable
-(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `DEEPSEEK_API_KEY`) or in the config. See
+**How to fix:** set the key of at least one provider from its environment variable
+(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`,
+or `AZURE_OPENAI_API_KEY` with `AZURE_OPENAI_ENDPOINT`), point to a local server (`LOCAL_API_URL`
+or `OLLAMA_HOST`), or configure a provider in Ruby. See
 [choosing a provider](/reference/config#choosing-a-provider).
 
 ```ruby
@@ -100,20 +102,21 @@ end
 
 `ActiveGenie::InvalidProviderError`
 
-**Raised when** `config.providers.default`, the `PROVIDER_NAME` environment variable or
-`config.providers.add` names a provider ActiveGenie can't call. It can call `openai`, `google`,
-`anthropic` and `deepseek`.
+**Raised when** `config.providers.default` or the `PROVIDER_NAME` environment variable names a
+provider ActiveGenie doesn't know. Built-in providers are `openai`, `google`, `anthropic`,
+`deepseek`, `openrouter`, `local` and `azure`.
 
-**How to fix:** use one of those names. To call another OpenAI-compatible API, such as a gateway,
-replace a built-in provider's config with `config.providers.add(:openai, MyGatewayConfig)`.
+**How to fix:** use one of the built-in names, or register a custom OpenAI-compatible provider first
+with `config.providers.add(:my_provider, api_key: ..., api_url: ..., default_model: ...)`.
 
 ### AG-E003 InvalidModelError {#ag-e003}
 
 `ActiveGenie::InvalidModelError`
 
-**Raised when** `config.llm.model` is set, no provider is named next to it, and no provider with an
-API key recognises the model. ActiveGenie picks the provider from the model name: `gpt` for OpenAI,
-`claude` for Anthropic, `gemini` for Google and `deepseek` for DeepSeek.
+**Raised when** `config.llm.model` is set, no provider is named next to it, and no valid provider
+recognises the model. ActiveGenie picks the provider from the model name: `vendor/model` names
+containing `/` route to OpenRouter; otherwise `gpt` maps to OpenAI, `claude` to Anthropic,
+`gemini` to Google and `deepseek` to DeepSeek.
 
 **How to fix:** set the provider next to the model, for any other name (`o3`, a fine-tune, a gateway
 model):

@@ -46,10 +46,46 @@ module ActiveGenie
         assert_same gateway, config.providers.openai
       end
 
-      def test_add_rejects_providers_activegenie_cannot_call
-        error = assert_raises(ActiveGenie::InvalidProviderError) { build_config.providers.add(:mistral, GatewayConfig) }
+      def test_add_registers_custom_named_provider_subclass_and_calls_use_it
+        stub_openai_style('https://gateway.example.com/v1/chat/completions')
+        config = build_config(default: :mistral)
 
-        assert_includes error.message, 'Unknown provider "mistral". ActiveGenie can call: openai'
+        config.providers.add(:mistral, GatewayConfig)
+        config.providers.mistral.api_key = 'mistral-key'
+        ActiveGenie::Lister.call('theme', config:)
+
+        assert_requested(:post, 'https://gateway.example.com/v1/chat/completions',
+                         headers: { 'Authorization' => 'Bearer mistral-key' })
+      end
+
+      def test_add_registers_custom_named_provider_from_keyword_options
+        stub_openai_style('https://api.groq.com/openai/v1/chat/completions')
+        config = build_config(default: :groq)
+
+        config.providers.add(:groq,
+                             api_key: 'groq-key',
+                             api_url: 'https://api.groq.com/openai/v1',
+                             default_model: 'llama-3.3-70b-versatile')
+        ActiveGenie::Lister.call('theme', config:)
+
+        assert_requested(:post, 'https://api.groq.com/openai/v1/chat/completions',
+                         headers: { 'Authorization' => 'Bearer groq-key' }) do |req|
+          assert_equal 'llama-3.3-70b-versatile', JSON.parse(req.body)['model']
+        end
+      end
+
+      def test_custom_provider_survives_configuration_roundtrip
+        config = build_config
+        config.providers.add(:groq,
+                             api_key: 'groq-key',
+                             api_url: 'https://api.groq.com/openai/v1',
+                             default_model: 'llama-3.3-70b-versatile')
+
+        rebuilt = ActiveGenie::Configuration.new(config.to_h)
+
+        assert_equal 'https://api.groq.com/openai/v1', rebuilt.providers.groq.api_url
+        assert_equal 'groq-key', rebuilt.providers.groq.api_key
+        assert_equal 'llama-3.3-70b-versatile', rebuilt.providers.groq.default_model
       end
 
       def test_removed_provider_is_never_used_by_module_calls
@@ -70,7 +106,7 @@ module ActiveGenie
 
         config.providers.remove(%w[google anthropic])
 
-        assert_equal %i[openai deepseek], config.providers.all.keys
+        assert_equal %i[openai deepseek openrouter local azure], config.providers.all.keys
       end
 
       def test_builtin_providers_match_the_providers_activegenie_can_call

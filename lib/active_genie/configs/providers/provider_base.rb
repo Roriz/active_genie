@@ -11,12 +11,16 @@ module ActiveGenie
           @default_model = default_model
         end
 
-        attr_writer :api_key, :organization, :api_url, :default_model
+        attr_accessor :api_key, :organization, :api_url, :default_model
 
         # Validates the configuration.
         # @return [Boolean] True if the configuration is valid, false otherwise.
         def valid?
-          api_key && api_url
+          !api_url.to_s.empty? && (!requires_api_key? || !api_key.to_s.empty?)
+        end
+
+        def requires_api_key?
+          true
         end
 
         # Checks if the given model is valid for this provider. Example provider.valid_model?('gpt-4') => true

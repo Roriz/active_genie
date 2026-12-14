@@ -29,7 +29,7 @@ module ActiveGenie
         end
 
         def valid_model?(model)
-          model.include?('deepseek')
+          !model.include?('/') && model.include?('deepseek')
         end
       end
     end

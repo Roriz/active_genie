@@ -11,22 +11,30 @@ REQUIRED_ENV_KEYS = {
   'openai' => ['OPENAI_API_KEY'],
   'anthropic' => ['ANTHROPIC_API_KEY'],
   'google' => %w[GENERATIVE_LANGUAGE_GOOGLE_API_KEY GEMINI_API_KEY],
-  'deepseek' => ['DEEPSEEK_API_KEY']
+  'deepseek' => ['DEEPSEEK_API_KEY'],
+  'openrouter' => ['OPENROUTER_API_KEY'],
+  'azure' => ['AZURE_OPENAI_API_KEY'],
+  'local' => []
 }.freeze
 
 DEFAULT_E2E_MODELS = {
   'openai' => 'gpt-5.6-luna',
   'anthropic' => 'claude-haiku-5-5',
   'google' => 'gemini-3.8-flash',
-  'deepseek' => 'deepseek-flash'
+  'deepseek' => 'deepseek-flash',
+  'openrouter' => 'openai/gpt-5.6-luna',
+  'azure' => ENV.fetch('AZURE_OPENAI_DEPLOYMENT', nil),
+  'local' => ENV.fetch('LOCAL_MODEL', 'llama3.2')
 }.freeze
 
 keys = REQUIRED_ENV_KEYS[provider_name]
 if keys
-  has_key = keys.any? { |key| ENV.fetch(key, nil) && !ENV[key].strip.empty? }
-  unless has_key
-    raise "E2E Test Failure: Missing API key for provider '#{provider_name}'. " \
-          "Please set #{keys.join(' or ')} in your environment."
+  unless keys.empty?
+    has_key = keys.any? { |key| ENV.fetch(key, nil) && !ENV[key].strip.empty? }
+    unless has_key
+      raise "E2E Test Failure: Missing API key for provider '#{provider_name}'. " \
+            "Please set #{keys.join(' or ')} in your environment."
+    end
   end
 else
   raise "E2E Test Failure: Unknown provider '#{provider_name}'. " \

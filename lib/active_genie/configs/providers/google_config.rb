@@ -31,7 +31,7 @@ module ActiveGenie
         end
 
         def valid_model?(model)
-          model.include?('gemini')
+          !model.include?('/') && model.include?('gemini')
         end
       end
     end

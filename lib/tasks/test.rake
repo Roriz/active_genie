@@ -50,10 +50,13 @@ namespace :test do
       'openai' => ['OPENAI_API_KEY'],
       'anthropic' => ['ANTHROPIC_API_KEY'],
       'google' => %w[GENERATIVE_LANGUAGE_GOOGLE_API_KEY GEMINI_API_KEY],
-      'deepseek' => ['DEEPSEEK_API_KEY']
+      'deepseek' => ['DEEPSEEK_API_KEY'],
+      'openrouter' => ['OPENROUTER_API_KEY'],
+      'azure' => ['AZURE_OPENAI_API_KEY'],
+      'local' => []
     }
     keys = required_keys[provider]
-    if keys
+    if keys && !keys.empty?
       has_key = keys.any? { |k| ENV.fetch(k, nil) && !ENV[k].strip.empty? }
       unless has_key
         raise "E2E Test Error: Missing API key for provider '#{provider}'. Please set #{keys.join(' or ')} in environment."
@@ -113,9 +116,23 @@ def find_test_name_at_line(file_path, line_number)
 end
 
 def reset_environment_variables
-  ENV['OPENAI_API_KEY'] = nil
-  ENV['GEMINI_API_KEY'] = nil
-  ENV['ANTHROPIC_API_KEY'] = nil
-  ENV['DEEPSEEK_API_KEY'] = nil
-  ENV['PROVIDER_NAME'] = nil # a default without its key now raises
+  %w[
+    OPENAI_API_KEY
+    GEMINI_API_KEY
+    GENERATIVE_LANGUAGE_GOOGLE_API_KEY
+    ANTHROPIC_API_KEY
+    DEEPSEEK_API_KEY
+    OPENROUTER_API_KEY
+    OPENROUTER_HTTP_REFERER
+    OPENROUTER_APP_TITLE
+    LOCAL_API_URL
+    OLLAMA_HOST
+    LOCAL_MODEL
+    LOCAL_API_KEY
+    AZURE_OPENAI_API_KEY
+    AZURE_OPENAI_ENDPOINT
+    AZURE_OPENAI_DEPLOYMENT
+    AZURE_OPENAI_API_VERSION
+    PROVIDER_NAME
+  ].each { |var| ENV[var] = nil }
 end

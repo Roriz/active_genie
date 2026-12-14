@@ -23,7 +23,9 @@ module ActiveGenie
     # The template values, shared with Eval::JudgeProviderWithoutApiKeyError.
     def self.values(provider, providers)
       name = provider.to_s
-      { provider: name.inspect, name:, env: Config::ProvidersConfig::BUILT_IN.fetch(name.to_sym)::API_KEY_ENV,
+      klass = Config::ProvidersConfig::BUILT_IN[name.to_sym]
+      env = (klass&.const_defined?(:API_KEY_ENV, false) && klass::API_KEY_ENV) || "#{name.upcase}_API_KEY"
+      { provider: name.inspect, name:, env:,
         providers: providers.any? ? providers.join(', ') : 'none has one yet' }
     end
 

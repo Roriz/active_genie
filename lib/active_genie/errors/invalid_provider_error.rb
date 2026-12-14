@@ -3,8 +3,7 @@
 require_relative 'error'
 
 module ActiveGenie
-  # A provider name ActiveGenie can't call, in `config.providers.default`, PROVIDER_NAME or
-  # `config.providers.add`.
+  # A provider name ActiveGenie can't call, in `config.providers.default` or PROVIDER_NAME.
   class InvalidProviderError < Error
     CODE = 'AG-E002'
     MESSAGE = 'Unknown provider %<provider>s. ActiveGenie can call: %<known>s.'
@@ -15,8 +14,8 @@ module ActiveGenie
           config.providers.default = 'openai'
         end
 
-      To call another OpenAI-compatible API, replace a built-in provider's config instead:
-      config.providers.add(:openai, MyGatewayConfig).
+      To call another OpenAI-compatible API, register it with:
+      config.providers.add(:my_provider, api_key: ..., api_url: ..., default_model: ...).
     FIX
 
     def initialize(provider)

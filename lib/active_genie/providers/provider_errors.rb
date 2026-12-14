@@ -11,7 +11,11 @@ module ActiveGenie
       private
 
       def provider_error(klass, **values)
-        klass.new(provider: self.class::LABEL, model: @config.llm.model.inspect, **values)
+        klass.new(provider: provider_label, model: @config.llm.model.inspect, **values)
+      end
+
+      def provider_label
+        self.class::LABEL
       end
 
       # The error to raise once retries run out: a gem error as it is, a network or JSON error as one.

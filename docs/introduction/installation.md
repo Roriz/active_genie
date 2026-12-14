@@ -3,7 +3,7 @@
 ## Requirements
 
 - Ruby 3.4.0 or newer
-- An API key for at least one supported provider: OpenAI, Anthropic, DeepSeek, or Google
+- An API key for a supported provider (OpenAI, Anthropic, DeepSeek, Google, OpenRouter, Azure OpenAI, or any OpenAI-compatible API), or a local server (Ollama, llama.cpp, LM Studio, vLLM)
 
 ActiveGenie has one runtime dependency, `async`, which it uses to issue provider requests concurrently.
 
@@ -52,6 +52,9 @@ Each provider has its own environment variable:
 | Anthropic | `ANTHROPIC_API_KEY` |
 | DeepSeek | `DEEPSEEK_API_KEY` |
 | Google | `GENERATIVE_LANGUAGE_GOOGLE_API_KEY`, falling back to `GEMINI_API_KEY` |
+| OpenRouter | `OPENROUTER_API_KEY` |
+| Azure OpenAI | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` |
+| Local (Ollama, llama.cpp, LM Studio, vLLM) | `LOCAL_API_URL` or `OLLAMA_HOST` (no API key required) |
 
 To set keys explicitly, or to change any other default, use a configuration block somewhere in your boot sequence:
 

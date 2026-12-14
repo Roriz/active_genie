@@ -1,5 +1,30 @@
 # ActiveGenie Unreleased
 
+## New features
+
+- **More built-in providers and custom OpenAI-compatible providers (#120).**
+  - **Shared `OpenaiCompatibleProvider` base:** extracts `/chat/completions` request building, forced
+    `tool_choice` with automatic `'auto'` fallback, refusal/truncation checks, markdown-fence
+    stripping, unquoted bare-value JSON repair, and optional `Authorization` headers. `DeepseekProvider`
+    now inherits from it.
+  - **OpenRouter (`:openrouter`):** built-in support via `OPENROUTER_API_KEY` with optional
+    `HTTP-Referer` (`OPENROUTER_HTTP_REFERER`) and `X-Title` (`OPENROUTER_APP_TITLE`) headers.
+    Model names containing `/` (`vendor/model`) route directly to OpenRouter without colliding with
+    OpenAI, Anthropic, Google, or DeepSeek substring matching.
+  - **Local servers (`:local`):** built-in keyless support for Ollama, llama.cpp `llama-server`,
+    LM Studio, and vLLM with automatic `response_format: { type: 'json_object' }` fallback when a
+    local model does not support tool calling. Opt-in via `LOCAL_API_URL`, `OLLAMA_HOST`,
+    `LOCAL_MODEL`, explicit `config.providers.local.*`, or `config.providers.default = :local` so it
+    never silently hijacks calls on machines without a local server.
+  - **Azure OpenAI (`:azure`):** built-in support using deployment URLs
+    (`<endpoint>/openai/deployments/<deployment>/chat/completions?api-version=...`) and the
+    `api-key` header (`AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`,
+    `AZURE_OPENAI_API_VERSION`).
+  - **Custom named providers via `config.providers.add`:** register any OpenAI-compatible provider
+    (Groq, Mistral, xAI, Cerebras, Together, or internal gateways) with keyword options
+    (`config.providers.add(:groq, api_key: ..., api_url: ..., default_model: ...)`) or a
+    `ProviderBase` subclass.
+
 ## Behavior changes to check before upgrading
 
 - **`Ranker::Values::Player` and `Players` moved to `Ranker::Player` and `Ranker::Players` (#121).**
