@@ -2,30 +2,36 @@
 
 module ActiveGenie
   module Eval
-    # Free checks, no model calls: evals/config.yml, each eval.rb, and the integrity of every
-    # datasets.jsonl and gold.jsonl. A typo in a gold would not fail loudly at run time: it would
-    # silently grade wrong.
+    # Free checks, no model calls: evals/config.yml, the checkpoints of each eval, and in the newest
+    # checkpoint (or the one EVAL= pins) its eval.rb and the integrity of its cases.jsonl and
+    # labels.jsonl. A typo in a gold would not fail loudly at run time: it would silently grade wrong.
+    # A frozen checkpoint (one with a baseline) whose files changed fails; a draft one prints what it
+    # changed since the checkpoint before it.
     class Check
       ISO_DATE = /\A\d{4}-\d{2}-\d{2}\z/
       ID = /\A[a-z0-9_]+\z/
 
-      attr_reader :errors, :warnings
+      attr_reader :errors, :warnings, :notes
 
       def initialize
         @errors = []
         @warnings = []
+        @notes = []
       end
 
+      # `only`: an EVAL= value, "name" or "name/<checkpoint>" ("all" or nil: every eval).
       def run(only: nil)
         check_config
-        definitions = Eval.load!.values
-        if only
-          definitions = definitions.select { |d| d.name == only.to_s }
-          @errors << "no eval #{only} in evals/ (evals: #{Eval.definitions.keys.sort.join(', ')})" if definitions.empty?
-        elsif definitions.empty?
-          @warnings << 'no evals yet: create one with `rake "active_genie:eval:new[name]"`'
+        Eval.load!
+        definitions = only && only != 'all' ? [Eval.fetch(only)] : Eval.definitions.values
+        @warnings << 'no evals yet: create one with `rake "active_genie:eval:new[name]"`' if definitions.empty?
+        definitions.each do |definition|
+          check_checkpoints(definition)
+          check_eval(definition)
         end
-        definitions.each { |definition| check_eval(definition) }
+        self
+      rescue UnknownEvalError, UnknownCheckpointError => e
+        @errors << e.message.lines.first.chomp
         self
       # An eval.rb that raises anything at load time (a typo, a missing require) is reported, not a crash.
       rescue StandardError, ScriptError => e
@@ -38,7 +44,7 @@ module ActiveGenie
       end
 
       def report
-        [*errors.map { |e| "ERROR #{e}" }, *warnings.map { |w| "WARN  #{w}" },
+        [*notes, *errors.map { |e| "ERROR #{e}" }, *warnings.map { |w| "WARN  #{w}" },
          ok? ? 'check passed' : "check failed: #{errors.size} error(s)"].join("\n")
       end
 
@@ -46,13 +52,40 @@ module ActiveGenie
 
       def check_config
         config = Eval.config
-        concurrency = config['concurrency']
-        unless concurrency.nil? || (concurrency.is_a?(Integer) && concurrency.positive?)
-          @errors << "evals/config.yml: concurrency must be a positive integer, not #{concurrency.inspect}"
+        %w[concurrency keep_checkpoints].each do |key|
+          value = config[key]
+          next if value.nil? || (value.is_a?(Integer) && value.positive?)
+
+          @errors << "evals/config.yml: #{key} must be a positive integer, not #{value.inspect}"
         end
         return if config['dev']
 
         @warnings << 'evals/config.yml has no dev: { provider, model }; runs use your app\'s own defaults'
+      end
+
+      # Every checkpoint of the eval: named <timestamp>_<slug>, unchanged since its baseline froze it, and
+      # no more of them than keep_checkpoints. A draft checkpoint shows its diff against the one before.
+      def check_checkpoints(definition)
+        name = definition.name
+        dirs = Checkpoint.dirs(name)
+        dirs.each do |dir|
+          checkpoint = File.basename(dir)
+          unless checkpoint.match?(Checkpoint::PATTERN)
+            @errors << "evals/#{name}/#{checkpoint}: a checkpoint folder is named <YYYYMMDDHHMMSS>_<slug>, " \
+                       'like 20260101120000_initial'
+          end
+          changed = Checkpoint.changed(dir)
+          @errors << FrozenCheckpointChangedError.new("#{name}/#{checkpoint}", changed).message if changed.any?
+        end
+        keep = Checkpoint.keep
+        if dirs.size > keep
+          oldest = dirs.first(dirs.size - keep).map { |d| d.delete_prefix("#{Eval.app_root}/") }
+          @warnings << "#{name} has #{dirs.size} checkpoints, more than keep_checkpoints (#{keep}) in " \
+                       "evals/config.yml: delete the oldest by hand (#{oldest.join(', ')})"
+        end
+        return if Checkpoint.frozen?(definition.dir)
+
+        @notes.concat(Checkpoint.diff(definition.dir))
       end
 
       # Rubric rows and `judge: true` fields need the judge; without one a paid run grades nothing.
@@ -62,7 +95,7 @@ module ActiveGenie
         judge = Eval.config['judge']
         return if judge.is_a?(Hash) && judge['provider'] && judge['model']
 
-        return unless Store.rows(definition).any? { |row| Judge.asks?(definition, row['gold']) }
+        return unless Store.stored_rows(definition).any? { |row| Judge.asks?(definition, row['gold']) }
 
         @errors << "#{definition.name}: grades with the judge, but evals/config.yml has no judge: { provider, model }"
       end
@@ -85,10 +118,10 @@ module ActiveGenie
 
       def check_rows(definition)
         name = definition.name
-        rows = Store.rows(definition)
-        @warnings << "#{name}: no cases yet in evals/#{name}/datasets.jsonl" if rows.empty?
+        rows = Store.stored_rows(definition)
+        @warnings << "#{name}: no cases yet in evals/#{definition.ref}/cases.jsonl" if rows.empty?
         ids = rows.map { |r| r['id'] }
-        ids.tally.each { |id, n| @errors << "#{name}/#{id}: id appears #{n} times in datasets.jsonl" if n > 1 }
+        ids.tally.each { |id, n| @errors << "#{name}/#{id}: id appears #{n} times in cases.jsonl" if n > 1 }
         rows.each { |row| check_row(definition, row, "#{name}/#{row['id']}") }
         check_labels(definition, ids)
       end
@@ -96,8 +129,9 @@ module ActiveGenie
       def check_row(definition, row, where)
         @errors << "#{where}: id must be snake_case" unless row['id'].to_s.match?(ID)
         @errors << "#{where}: pool must be dev or test" unless %w[dev test].include?(row['pool'])
-        unless row['status'].nil? || Store::STATUSES.include?(row['status'])
-          @errors << "#{where}: status must be one of #{Store::STATUSES.join(', ')} (or absent)"
+        unless row['status'].nil? || Store::STORED.include?(row['status'])
+          @errors << "#{where}: status must be one of #{Store::STORED.join(', ')} (or absent); " \
+                     "#{(Store::COMPUTED - Store::STORED).join(', ')} are computed from labels.jsonl"
         end
         if row.key?('on_disagreement') && row['on_disagreement'] != 'drop'
           @errors << "#{where}: on_disagreement takes only \"drop\""
@@ -142,12 +176,16 @@ module ActiveGenie
         "winner must be one of #{Graders::Winner::SIDES.join(', ')}" unless Graders::Winner::SIDES.include?(gold['winner'])
       end
 
+      # Then computes the statuses, as every run does: a label the grader can't read fails here, free.
       def check_labels(definition, ids)
+        where = "#{definition.name}/labels.jsonl"
         Store.labels(definition).each do |label|
-          where = "#{definition.name}/gold.jsonl"
-          @errors << "#{where}: #{label['id']} is not a row of datasets.jsonl" unless ids.include?(label['id'])
+          @errors << "#{where}: #{label['id']} is not a row of cases.jsonl" unless ids.include?(label['id'])
           @errors << "#{where}/#{label['id']}: pass must be a or b" unless %w[a b].include?(label['pass'])
         end
+        Labeling.statuses(definition)
+      rescue Error => e
+        @errors << "#{where}: #{e.message.lines.first.chomp}"
       end
 
       def fields_problem(gold)

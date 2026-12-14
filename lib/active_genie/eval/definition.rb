@@ -37,8 +37,8 @@ module ActiveGenie
         # One of several subjects run on the same cases; the report compares them pair by pair.
         def variant(name, &block)
           name = name.to_s
-          raise InvalidVariantNameError.new(@definition.name, name) unless name.match?(NAME)
-          raise VariantWithoutBlockError.new(@definition.name, name) unless block
+          raise InvalidVariantNameError.new(@definition.ref, name) unless name.match?(NAME)
+          raise VariantWithoutBlockError.new(@definition.ref, name) unless block
 
           @definition.variants[name] = block
         end
@@ -60,11 +60,22 @@ module ActiveGenie
       attr_accessor :subject, :grader
       attr_writer :watch
 
+      # `dir` is the checkpoint folder, evals/<name>/<timestamp>_<slug>/.
       def initialize(name:, dir:)
         @name = name
         @dir = dir
         @grader = 'fields'
         @variants = {}
+      end
+
+      # The checkpoint folder's name, "<timestamp>_<slug>".
+      def checkpoint
+        File.basename(dir)
+      end
+
+      # "name/<checkpoint>": what EVAL= takes to pin this checkpoint, and how reports name it.
+      def ref
+        "#{name}/#{checkpoint}"
       end
 
       # [nil] for an eval with one `call`, else its variant names in the order they were defined.
@@ -98,11 +109,16 @@ module ActiveGenie
         File.join(dir, *parts)
       end
 
-      # The watched files plus this eval's eval.rb, sorted, relative to the app root.
+      # The watched files plus this checkpoint's eval.rb, sorted, relative to the app root.
       def watched_files
         root = Eval.app_root
         files = watch.flat_map { |glob| Dir.glob(File.join(root, glob)) } + [path('eval.rb')]
         files.select { |f| File.file?(f) }.map { |f| f.delete_prefix("#{root}/") }.uniq.sort
+      end
+
+      # This checkpoint's eval.rb, relative to the app root.
+      def eval_file
+        path('eval.rb').delete_prefix("#{Eval.app_root}/")
       end
     end
   end

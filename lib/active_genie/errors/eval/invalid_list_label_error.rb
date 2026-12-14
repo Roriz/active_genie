@@ -9,7 +9,7 @@ module ActiveGenie
       CODE = 'AG-E221'
       MESSAGE = 'A labeling pass of %<eval>s gave list %<value>s; a list label is an array of answers.'
       FIX = <<~FIX
-        Write it as a JSON array in evals/%<eval>s/gold.jsonl, for example
+        Write it as a JSON array in evals/%<eval>s/labels.jsonl, for example
         "list": ["first answer", "second answer"].
       FIX
 

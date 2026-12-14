@@ -13,8 +13,9 @@ module ActiveGenie
   # cases you keep in `evals/<name>/`, grade every answer against its gold, and compare each change
   # with a frozen baseline, with statistics that tell a real change from model noise.
   #
-  # Your app owns the data (`evals/config.yml`, `evals/<name>/eval.rb`, its datasets, gold and
-  # baselines); this module is the engine that runs it. Start with `rake active_genie:eval:install`
+  # Your app owns the data (`evals/config.yml`, and for each eval its checkpoints,
+  # `evals/<name>/<timestamp>_<slug>/` with eval.rb, cases, labels and baselines); this module is the
+  # engine that runs it. Start with `rake active_genie:eval:install`
   # and `rake "active_genie:eval:new[name]"`, then read the README it writes into evals/.
   module Eval
     class << self
@@ -48,45 +49,76 @@ module ActiveGenie
         end
       end
 
-      # Registers an eval. Called from evals/<name>/eval.rb, which `load!` reads.
+      # Registers one checkpoint of an eval. Called from evals/<name>/<checkpoint>/eval.rb, which
+      # `load!` (or `fetch`, for a pinned checkpoint) reads.
       def define(name, &)
         dir = @loading || raise(DefineOutsideLoadError, name)
         name = name.to_s
-        raise EvalNameMismatchError.new(folder: File.basename(dir), name:) unless name == File.basename(dir)
+        folder = File.basename(File.dirname(dir))
+        raise EvalNameMismatchError.new(folder:, checkpoint: File.basename(dir), name:) unless name == folder
 
         definition = Definition.new(name:, dir:)
         Definition::Builder.new(definition).instance_eval(&)
-        definitions[name] = definition
+        loaded_checkpoints[dir] = definition
       end
 
+      # { name => its newest checkpoint }, the one EVAL=<name> runs.
       def definitions
         @definitions ||= {}
       end
 
-      # Loads every evals/<name>/eval.rb, once.
+      # Loads the eval.rb of each eval's newest checkpoint, once. An older checkpoint's eval.rb is loaded
+      # only when EVAL= pins it, so a broken old one can't break the eval: what covers every checkpoint
+      # (frozen files, folder names, keep_checkpoints, reused outputs) reads and hashes files only.
       def load!
         return definitions if @loaded
 
-        Dir.glob(path('*', 'eval.rb')).each do |file|
-          @loading = File.dirname(file)
-          load file
-        ensure
-          @loading = nil
+        # A checkpoint folder starts with its timestamp, so the sorted paths end with the newest.
+        Dir.glob(path('*', '*', 'eval.rb')).group_by { |file| File.dirname(file, 2) }.each_value do |files|
+          definition = load_checkpoint(File.dirname(files.last))
+          definitions[definition.name] = definition if definition
         end
         @loaded = true
         definitions
       end
 
-      def fetch(name)
-        load!.fetch(name.to_s) { raise UnknownEvalError.new(name, definitions.keys) }
+      # "name" is the eval's newest checkpoint. "name/<checkpoint>", or "name/<timestamp>", pins one.
+      def fetch(ref)
+        name, pin = ref.to_s.split('/', 2)
+        newest = load!.fetch(name) { raise UnknownEvalError.new(name, definitions.keys) }
+        return newest if pin.to_s.empty?
+
+        dir = pinned_dir(name, pin)
+        loaded_checkpoints[dir] || load_checkpoint(dir)
+      end
+
+      def pinned_dir(name, pin)
+        names = Checkpoint.dirs(name).map { |dir| File.basename(dir) }
+        checkpoint = names.find { |n| n == pin || n.start_with?("#{pin}_") } ||
+                     raise(UnknownCheckpointError.new(name, pin, names))
+        path(name, checkpoint)
       end
 
       # Forgets the loaded evals and config; tests point app_root at a temporary app.
       def reset!
         @config = nil
         @definitions = nil
+        @loaded_checkpoints = nil
         @loaded = false
         Judge.current = nil
+      end
+
+      # The checkpoints whose eval.rb is loaded: { dir => definition }.
+      def loaded_checkpoints
+        @loaded_checkpoints ||= {}
+      end
+
+      def load_checkpoint(dir)
+        @loading = dir
+        load File.join(dir, 'eval.rb')
+        loaded_checkpoints[dir]
+      ensure
+        @loading = nil
       end
 
       def git(*args)
@@ -99,6 +131,7 @@ module ActiveGenie
 end
 
 require_relative 'eval/definition'
+require_relative 'eval/checkpoint'
 require_relative 'eval/store'
 require_relative 'eval/matchers'
 require_relative 'eval/stats'

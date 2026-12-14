@@ -22,19 +22,27 @@ module ActiveGenie
         [provider, model].compact.join('-').then { |n| n.empty? ? 'default' : n }
       end
 
+      # eval.rb counts by its content, not its path: a new checkpoint with the same eval.rb has the same
+      # code hash, so it can reuse the outputs of the checkpoints before it.
       def code_hash
         @code_hash ||= begin
           digest = Digest::SHA256.new
-          definition.watched_files.each do |file|
+          (definition.watched_files - [definition.eval_file]).each do |file|
             digest << file << "\0" << File.binread(File.join(Eval.app_root, file)) << "\0"
           end
+          digest << 'eval.rb' << "\0" << File.binread(definition.path('eval.rb')) << "\0"
           digest << ActiveGenie::VERSION
           digest.hexdigest
         end
       end
 
+      # The run folder's name: the system and the first 8 characters of its code hash.
+      def run_name
+        "#{name}-#{code_hash[0, 8]}"
+      end
+
       def run_root
-        definition.path('runs', "#{name}-#{code_hash[0, 8]}")
+        definition.path('runs', run_name)
       end
 
       def run_dir(replicate = 1)
@@ -65,7 +73,7 @@ module ActiveGenie
       def describe
         dirty = git['dirty'] ? ', watched files have uncommitted changes' : ''
         sha = git['sha'].to_s[0, 8]
-        "#{definition.name} on #{provider || 'default provider'}/#{model || 'default model'} @ #{git['branch']} #{sha} " \
+        "#{definition.ref} on #{provider || 'default provider'}/#{model || 'default model'} @ #{git['branch']} #{sha} " \
           "(code #{code_hash[0, 8]}#{dirty})"
       end
 

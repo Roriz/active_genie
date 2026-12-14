@@ -9,7 +9,7 @@ module ActiveGenie
       CODE = 'AG-E219'
       MESSAGE = '%<eval>s uses a custom grader, so its rows cannot be labeled.'
       FIX = <<~FIX
-        Set each row's "status" in evals/%<eval>s/datasets.jsonl by hand ("decided" to run it,
+        Set each row's "status" in evals/%<eval>s/cases.jsonl by hand ("decided" to run it,
         "excluded" to skip it) instead of running `rake active_genie:eval:label`.
       FIX
 

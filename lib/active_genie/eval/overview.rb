@@ -6,7 +6,7 @@ module ActiveGenie
     # are (difficulty, tags, what the gold asks for), and, given a plan, what a run would call,
     # cost and take.
     #
-    #   ticket_router · openai/gpt-6.1-terra · code 830a8f71 · main 3012c2b0
+    #   ticket_router/20260101120000_initial (draft) · openai/gpt-6.1-terra · code 830a8f71 · main 3012c2b0
     #
     #   Cases           dev  test  total
     #     run            12    30     42
@@ -72,7 +72,8 @@ module ActiveGenie
       def title
         git = @system.git
         model = [@system.provider, @system.model].compact.join('/')
-        [@definition.name, model.empty? ? 'default model' : model, "code #{@system.code_hash[0, 8]}",
+        state = Checkpoint.frozen?(@definition.dir) ? 'frozen' : 'draft'
+        ["#{@definition.ref} (#{state})", model.empty? ? 'default model' : model, "code #{@system.code_hash[0, 8]}",
          "#{git['branch']} #{git['sha'].to_s[0, 8]}#{' (uncommitted changes)' if git['dirty']}"].join(' · ')
       end
 
@@ -89,7 +90,7 @@ module ActiveGenie
 
       def diversity
         report = Report.new
-        return report.line('no case runs yet: add rows to datasets.jsonl (see evals/README.md)') if @running.empty?
+        return report.line('no case runs yet: add rows to cases.jsonl (see evals/README.md)') if @running.empty?
 
         difficulty = @running.map { |r| tags(r)['difficulty'].then { |d| d.nil? ? 'untagged' : d.to_s } }
         report.pairs([['difficulty', tally(difficulty.tally)]] + tag_pairs + gold_pairs)

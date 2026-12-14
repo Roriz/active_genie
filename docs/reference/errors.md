@@ -48,7 +48,7 @@ The codes come in three groups: `AG-E0xx` for configuration, `AG-E1xx` for provi
 | [AG-E106](#ag-e106) | `TruncatedResponseError` | The answer was cut off at the token limit. |
 | [AG-E201](#ag-e201) | `Eval::ConfigMissingError` | `evals/config.yml` doesn't exist. |
 | [AG-E202](#ag-e202) | `Eval::ConfigSyntaxError` | `evals/config.yml` isn't valid YAML. |
-| [AG-E203](#ag-e203) | `Eval::DefineOutsideLoadError` | `Eval.define` ran outside an `evals/<name>/eval.rb`. |
+| [AG-E203](#ag-e203) | `Eval::DefineOutsideLoadError` | `Eval.define` ran outside an `evals/<name>/<checkpoint>/eval.rb`. |
 | [AG-E204](#ag-e204) | `Eval::EvalNameMismatchError` | An `eval.rb` defines an eval not named after its folder. |
 | [AG-E205](#ag-e205) | `Eval::UnknownEvalError` | `EVAL=` names an eval that doesn't exist. |
 | [AG-E206](#ag-e206) | `Eval::InvalidEvalNameError` | A new eval's name isn't snake_case. |
@@ -72,6 +72,9 @@ The codes come in three groups: `AG-E0xx` for configuration, `AG-E1xx` for provi
 | [AG-E224](#ag-e224) | `Eval::UnjudgedRunError` | Saving a baseline with cases waiting for the judge. |
 | [AG-E225](#ag-e225) | `Eval::DirtyWorktreeError` | Saving a baseline with uncommitted changes to watched files. |
 | [AG-E226](#ag-e226) | `Eval::JudgeProviderWithoutApiKeyError` | A case needs the judge and the judge's provider has no API key. |
+| [AG-E227](#ag-e227) | `Eval::FrozenCheckpointChangedError` | A checkpoint with a baseline was edited. |
+| [AG-E228](#ag-e228) | `Eval::InvalidCheckpointSlugError` | A new checkpoint has no slug, or one that isn't snake_case. |
+| [AG-E229](#ag-e229) | `Eval::UnknownCheckpointError` | `EVAL=<name>/<checkpoint>` pins a checkpoint that doesn't exist. |
 
 ## Configuration
 
@@ -299,26 +302,27 @@ the reference.
 
 `ActiveGenie::Eval::DefineOutsideLoadError`
 
-**Raised when** `ActiveGenie::Eval.define` runs anywhere but in an `evals/<name>/eval.rb` that
-`ActiveGenie::Eval.load!` reads.
+**Raised when** `ActiveGenie::Eval.define` runs anywhere but in an `evals/<name>/<checkpoint>/eval.rb`
+that `ActiveGenie::Eval.load!` reads.
 
-**How to fix:** put the `define` block in `evals/<name>/eval.rb`, and don't require or load that file
-yourself. The rake tasks load every `evals/*/eval.rb`.
+**How to fix:** put the `define` block in a checkpoint's `eval.rb` (`rake "active_genie:eval:new[name]"`
+writes the first one), and don't require or load that file yourself. The rake tasks load every
+`evals/*/*/eval.rb`.
 
 ### AG-E204 EvalNameMismatchError {#ag-e204}
 
 `ActiveGenie::Eval::EvalNameMismatchError`
 
-**Raised when** `evals/<folder>/eval.rb` defines an eval with another name.
+**Raised when** `evals/<folder>/<checkpoint>/eval.rb` defines an eval with another name.
 
-**How to fix:** name the eval after its folder, or move the file to the folder of its name.
+**How to fix:** name the eval after its folder, or move the checkpoint to the folder of its name.
 
 ### AG-E205 UnknownEvalError {#ag-e205}
 
 `ActiveGenie::Eval::UnknownEvalError`
 
 **Raised when** `EVAL=` (or `ActiveGenie::Eval.fetch`) names an eval that has no
-`evals/<name>/eval.rb`. The message lists the evals there are.
+`evals/<name>/<checkpoint>/eval.rb`. The message lists the evals there are.
 
 **How to fix:** pass one of those names, or start the eval with `rake "active_genie:eval:new[name]"`.
 
@@ -399,7 +403,7 @@ that uses another.
 
 **Raised when** a case is graded and its row has no gold.
 
-**How to fix:** add a `gold` to the row in `evals/<name>/datasets.jsonl`, or label it with
+**How to fix:** add a `gold` to the row in `evals/<name>/<checkpoint>/cases.jsonl`, or label it with
 `active_genie:eval:blind` and `active_genie:eval:label`. `rake active_genie:eval:check` lists every
 row without one.
 
@@ -407,7 +411,8 @@ row without one.
 
 `ActiveGenie::Eval::InvalidJsonlError`
 
-**Raised when** a line of a `.jsonl` file (a dataset, gold labels, judge verdicts) isn't valid JSON.
+**Raised when** a line of a `.jsonl` file (`cases.jsonl`, `labels.jsonl`, judge verdicts) isn't valid
+JSON.
 The message names the file and line.
 
 **How to fix:** each line is one JSON object. Fix that line (a trailing comma, an unescaped quote or
@@ -443,7 +448,7 @@ follows function calling better.
 
 `ActiveGenie::Eval::InvalidLabelPassError`
 
-**Raised when** a label in `gold.jsonl` names a pass other than `a` or `b`.
+**Raised when** a label in `labels.jsonl` names a pass other than `a` or `b`.
 
 **How to fix:** set `"pass"` to `"a"` (the first blind labeler) or `"b"` (the second).
 
@@ -454,7 +459,7 @@ follows function calling better.
 **Raised when** `active_genie:eval:label` runs on an eval whose grader is a block, which has no gold
 fields to label.
 
-**How to fix:** set each row's `"status"` in `datasets.jsonl` by hand: `decided` to run it,
+**How to fix:** set each row's `"status"` in `cases.jsonl` by hand: `decided` to run it,
 `excluded` to skip it.
 
 ### AG-E220 InvalidWinnerLabelError {#ag-e220}
@@ -463,7 +468,7 @@ fields to label.
 
 **Raised when** a labeling pass of a `winner` eval gives a winner other than `a`, `b` or `either`.
 
-**How to fix:** fix that label's `"winner"` in `gold.jsonl`, in the row's own terms (`a` is
+**How to fix:** fix that label's `"winner"` in `labels.jsonl`, in the row's own terms (`a` is
 `player_a`, `b` is `player_b`).
 
 ### AG-E221 InvalidListLabelError {#ag-e221}
@@ -525,3 +530,42 @@ judge:
   provider: anthropic
   model: claude-sonnet-5-5
 ```
+
+### AG-E227 FrozenCheckpointChangedError {#ag-e227}
+
+`ActiveGenie::Eval::FrozenCheckpointChangedError`
+
+**Raised when** a checkpoint with a saved baseline (a frozen one) has an `eval.rb`, `cases.jsonl` or
+`labels.jsonl` that no longer matches the hash its `BASE.json` recorded. `active_genie:eval:check`
+reports it as an error, so a run stops before it spends, and `active_genie:eval:save` refuses to save.
+The message names the files that changed.
+
+**How to fix:** a baseline is only compared on the cases it ran on, so undo the change
+(`git checkout -- evals/<name>/<checkpoint>`), then make a new checkpoint and edit that one:
+
+```shell
+rake "active_genie:eval:checkpoint[ticket_router,more_refund_cases]"
+```
+
+It copies `eval.rb`, `cases.jsonl`, `labels.jsonl` and `NOTICE.md` into a new draft, and the next run
+reuses the cached outputs of every case that didn't change.
+
+### AG-E228 InvalidCheckpointSlugError {#ag-e228}
+
+`ActiveGenie::Eval::InvalidCheckpointSlugError`
+
+**Raised when** `active_genie:eval:checkpoint[name,slug]` (or `active_genie:eval:new[name,slug]`) gets
+no slug, or one that isn't snake_case.
+
+**How to fix:** name the change in lowercase letters, digits and underscores, starting with a letter,
+for example `rake "active_genie:eval:checkpoint[ticket_router,more_refund_cases]"`.
+
+### AG-E229 UnknownCheckpointError {#ag-e229}
+
+`ActiveGenie::Eval::UnknownCheckpointError`
+
+**Raised when** `EVAL=<name>/<checkpoint>` pins a checkpoint the eval doesn't have. The message lists
+its checkpoints.
+
+**How to fix:** pin one of those folders by its full name or by its timestamp
+(`EVAL=ticket_router/20260101120000`), or pass `EVAL=ticket_router` to run the newest one.

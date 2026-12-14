@@ -4,17 +4,22 @@ These are the gem's evals. They're built the way any app builds its evals, with 
 ships (`ActiveGenie::Eval`). Every change to `lib/` is measured against a frozen baseline of `main`.
 
 **The method is in [the app guide](../lib/tasks/templates/eval/README.md)**: running an eval,
-reading the report, the good practices, writing an eval, the row format, the graders and labeling.
-`rake active_genie:eval:install` writes that same guide into an app's `evals/`. This page covers only
-what is specific to the gem.
+reading the report, checkpoints, the good practices, writing an eval, the row format, the graders and
+labeling. `rake active_genie:eval:install` writes that same guide into an app's `evals/`. This page
+covers only what is specific to the gem.
 
 The Ranker is out of scope. Its live tests stay in `test/e2e/ranker`.
 
 ```shell
-bundle exec rake active_genie:eval:check                          # free: every eval, dataset and gold
+bundle exec rake active_genie:eval:check                          # free: the checkpoints, cases and labels
 bundle exec rake active_genie:eval EVAL=all                       # the dev pools of all evals, then a summary
 bundle exec rake active_genie:eval EVAL=comparator MODE=full      # one eval, every case
 ```
+
+Each eval is one checkpoint so far, `evals/<name>/20261129000000_initial/`, a draft with no baseline
+yet. Its `eval.rb`, `cases.jsonl` and `labels.jsonl` freeze once the first baseline is saved; after
+that, a change to the cases or to `eval.rb` goes in a new checkpoint
+(`rake "active_genie:eval:checkpoint[name,slug]"`).
 
 ## What an eval measures
 
@@ -57,19 +62,22 @@ External data (datasets, fetched files) and gems can use any clear open license:
 BSD, CC BY and the like. The one license question is whether using it would make ActiveGenie users
 change or care about their own licenses; the project should stay as free and open as possible. So
 data with no stated license, non-commercial (NC) terms, or share-alike/copyleft terms that would
-reach users is still out. Credit the source: keep a `NOTICE.md` next to the data that is used, as
-[hh-rlhf's](comparator/sources/hh_rlhf/NOTICE.md) does.
+reach users is still out. Credit the source: keep a `NOTICE.md` in each checkpoint that uses the
+data, as [hh-rlhf's](comparator/20261129000000_initial/NOTICE.md) does. The raw files and the
+scripts that turn them into draft rows live in the gem's unshipped
+[`tasks/eval_sources/`](../tasks/eval_sources/), with a `NOTICE.md` next to the data.
 
 When no openly licensed source fits, the cases are written here instead. They're drafted
-(`"status": "draft"`), labeled by two blind passes, and checked with
-`rake active_genie:eval:label EVAL=<name>`. The extractor evals started from CUAD
+(`"status": "draft"`), labeled by two blind passes in `labels.jsonl` (each draft's status is computed
+from them), and checked with `rake active_genie:eval:label EVAL=<name>`. The extractor evals started from CUAD
 (CC BY 4.0) and CondaQA (Apache-2.0), and both were replaced with drafted cases under an earlier
 MIT-only rule. Both are allowed again (see
 [NEXT_FOCUS.md](NEXT_FOCUS.md#data-for-the-next-phases-license-check-2026-11-17)).
 
-- **comparator**: the test cases come from [hh-rlhf](comparator/sources/hh_rlhf/NOTICE.md) (MIT).
+- **comparator**: the test cases come from [hh-rlhf](comparator/20261129000000_initial/NOTICE.md) (MIT).
   Each one is a conversation, two possible next replies, and a crowdworker's pick of the more helpful
-  one. Those picks are noisy, so `comparator/sources/hh_rlhf/build.rb` adds them as drafts with
+  one. Those picks are noisy, so [`tasks/eval_sources/hh_rlhf/build.rb`](../tasks/eval_sources/hh_rlhf/build.rb)
+  adds them to the newest comparator checkpoint as drafts with
   `"on_disagreement": "drop"`. A case is kept only when both blind passes pick the same reply as the
   crowdworker. Pass B sees the replies in the opposite order to pass A, so a labeler's position bias
   can't keep a case. Where one pass agreed and the other called it a tie, the pair was adjudicated

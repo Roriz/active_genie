@@ -4,11 +4,13 @@ require_relative '../test_helper'
 require 'tmpdir'
 require_relative '../../../lib/active_genie/eval'
 require_relative '../tasks/eval_install_helper'
+require_relative '../tasks/eval_tasks_helper'
 
 # ActiveGenie::Eval end to end inside a throwaway app: install -> define -> run -> report -> baseline
 # -> regression verdict, plus graders, the judge cache, labeling and the free check. No model is called.
 class AppEvalTest < Minitest::Test
   Eval = ActiveGenie::Eval
+  CHECKPOINT = '20260101000000_initial'
 
   # Stands in for the judge model and counts its calls.
   class FakeAnswerer
@@ -227,28 +229,47 @@ class AppEvalTest < Minitest::Test
     assert_equal({ 'got' => 'refund' }, grade.detail)
   end
 
-  def test_labeling_waits_for_both_passes_and_never_touches_human_statuses
+  def test_a_drafted_rows_status_is_computed_from_its_labels_and_never_written
     define_router
     gold = { 'fields' => { 'intent' => { 'present' => true, 'check' => 'eq', 'value' => 'refund' } } }
     row = ->(id, status) { { 'id' => id, 'pool' => 'test', 'status' => status, 'input' => { 'text' => id }, 'gold' => gold }.compact }
     write_dataset('router', [row.call('agreed', 'draft'), row.call('split', 'draft'), row.call('half', 'draft'),
                              row.call('settled', 'decided'), row.call('plain', nil)])
+    cases = File.read(Eval.path('router', CHECKPOINT, 'cases.jsonl'))
+
+    assert_equal(%w[agreed split half], Eval::Labeling.blind(router).map { |r| r['id'] }, 'no pass yet: all three are drafts')
+
     label = ->(id, pass, intent) { { 'id' => id, 'pass' => pass, 'values' => { 'intent' => intent } } }
-    Eval::Store.write_jsonl(File.join(@app, 'evals', 'router', 'gold.jsonl'), [
-                              label.call('agreed', 'a', 'Refund'), label.call('agreed', 'b', 'refund'),
-                              label.call('split', 'a', 'refund'), label.call('split', 'b', 'billing'),
-                              label.call('half', 'a', 'refund'), label.call('settled', 'a', 'billing'),
-                              label.call('settled', 'b', 'billing'), label.call('plain', 'a', 'billing')
-                            ])
+    write_labels('router', [
+                   label.call('agreed', 'a', 'Refund'), label.call('agreed', 'b', 'refund'),
+                   label.call('split', 'a', 'refund'), label.call('split', 'b', 'billing'),
+                   label.call('half', 'a', 'refund'), label.call('settled', 'a', 'billing'),
+                   label.call('settled', 'b', 'billing'), label.call('plain', 'a', 'billing')
+                 ])
 
-    assert_equal([{ 'id' => 'agreed', 'input' => { 'text' => 'agreed' }, 'fields' => ['intent'] }],
-                 Eval::Labeling.blind(router).first(1))
+    assert_equal([{ 'id' => 'half', 'input' => { 'text' => 'half' }, 'fields' => ['intent'] }], Eval::Labeling.blind(router))
+    result = Eval::Labeling.statuses(router)
 
-    result = Eval::Labeling.merge(router)
-
-    assert_equal [1, 1, 1], result.values_at(:confirmed, :queued, :draft)
+    assert_equal([1, 1, 1], %w[confirmed queued draft].map { |s| result.count(s) })
+    assert_equal(%w[split], result.queue.map { |q| q['id'] })
     assert_equal(%w[confirmed queued draft decided] + [nil], Eval::Store.rows(router).map { |r| r['status'] })
     assert_equal(%w[agreed settled plain], Eval::Store.cases(router).map { |r| r['id'] })
+    assert_equal cases, File.read(Eval.path('router', CHECKPOINT, 'cases.jsonl')), 'cases.jsonl is never rewritten'
+  end
+
+  def test_the_label_task_reports_and_writes_nothing
+    define_router
+    gold = { 'fields' => { 'intent' => { 'present' => true, 'check' => 'eq', 'value' => 'refund' } } }
+    write_dataset('router', [{ 'id' => 'split', 'pool' => 'test', 'status' => 'draft', 'input' => {}, 'gold' => gold }])
+    write_labels('router', [{ 'id' => 'split', 'pass' => 'a', 'values' => { 'intent' => 'refund' } },
+                            { 'id' => 'split', 'pass' => 'b', 'values' => { 'intent' => 'billing' } }])
+    files = Dir.glob(Eval.path('**', '*'))
+
+    out = with_env('EVAL' => 'router') { capture_io { EvalTasks.invoke('label') }.first }
+
+    assert_match %r{\Arouter/#{CHECKPOINT}: 0 confirmed, 1 waiting for a decision\n}, out
+    assert_match(/split\.intent: gold .* \| A "refund" \| B "billing"/, out)
+    assert_equal files, Dir.glob(Eval.path('**', '*'))
   end
 
   def test_check_finds_broken_data
@@ -257,20 +278,22 @@ class AppEvalTest < Minitest::Test
                     { 'id' => 'ok', 'pool' => 'dev', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } },
                     { 'id' => 'typo', 'pool' => 'dev', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => true, 'check' => 'equals' } } } },
                     { 'id' => 'odd_status', 'pool' => 'dev', 'status' => 'exclude', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } },
+                    { 'id' => 'computed', 'pool' => 'dev', 'status' => 'confirmed', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } },
                     { 'id' => 'no_pool', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } },
                     { 'id' => 'ok', 'pool' => 'dev', 'input' => {}, 'gold' => { 'fields' => { 'a' => { 'present' => false } } } }
                   ])
-    Eval::Store.write_jsonl(File.join(@app, 'evals', 'router', 'gold.jsonl'), [{ 'id' => 'gone', 'pass' => 'a' }])
+    write_labels('router', [{ 'id' => 'gone', 'pass' => 'a' }])
 
     check = Eval::Check.new.run
     errors = check.errors.join("\n")
 
     refute_predicate check, :ok?
     assert_match %r{router/typo: unknown or missing check for a}, errors
-    assert_match %r{router/odd_status: status must be one of}, errors
+    assert_match %r{router/odd_status: status must be one of draft, decided, excluded}, errors
+    assert_match %r{router/computed: status must be one of .*queued, confirmed, dropped are computed from labels.jsonl}, errors
     assert_match %r{router/no_pool: pool must be dev or test}, errors
-    assert_match %r{router/ok: id appears 2 times in datasets.jsonl}, errors
-    assert_match %r{router/gold.jsonl: gone is not a row of datasets.jsonl}, errors
+    assert_match %r{router/ok: id appears 2 times in cases.jsonl}, errors
+    assert_match %r{router/labels.jsonl: gone is not a row of cases.jsonl}, errors
     refute_includes Eval::Store.cases(router).map { |r| r['id'] }, 'odd_status', 'a status typo keeps the row out'
   end
 
@@ -309,11 +332,22 @@ class AppEvalTest < Minitest::Test
     spec = { 'present' => true, 'check' => 'eq', 'value' => 'refund', 'judge' => true, 'question' => 'What?' }
     write_dataset('router', [{ 'id' => 'x', 'pool' => 'dev', 'status' => 'draft', 'on_disagreement' => 'drop',
                                'input' => {}, 'gold' => { 'fields' => { 'intent' => spec } } }])
-    Eval::Store.write_jsonl(File.join(@app, 'evals', 'router', 'gold.jsonl'),
-                            [{ 'id' => 'x', 'pass' => 'a', 'values' => { 'intent' => 'money back' } },
-                             { 'id' => 'x', 'pass' => 'b', 'values' => { 'intent' => 'refund' } }])
+    write_labels('router', [{ 'id' => 'x', 'pass' => 'a', 'values' => { 'intent' => 'money back' } },
+                            { 'id' => 'x', 'pass' => 'b', 'values' => { 'intent' => 'refund' } }])
 
-    assert_equal 1, Eval::Labeling.merge(router)[:queued]
+    assert_equal 1, Eval::Labeling.statuses(router).count('queued')
+  end
+
+  def test_on_disagreement_drop_drops_a_row_a_pass_disagreed_on
+    define_router
+    gold = { 'fields' => { 'intent' => { 'present' => true, 'check' => 'eq', 'value' => 'refund' } } }
+    write_dataset('router', [{ 'id' => 'x', 'pool' => 'dev', 'status' => 'draft', 'on_disagreement' => 'drop',
+                               'input' => {}, 'gold' => gold }])
+    write_labels('router', [{ 'id' => 'x', 'pass' => 'a', 'values' => { 'intent' => 'billing' } },
+                            { 'id' => 'x', 'pass' => 'b', 'values' => { 'intent' => 'refund' } }])
+
+    assert_equal(['dropped'], Eval::Store.rows(router).map { |r| r['status'] })
+    assert_empty Eval::Store.cases(router)
   end
 
   def test_check_catches_values_the_matchers_cannot_use_and_a_missing_judge
@@ -329,7 +363,7 @@ class AppEvalTest < Minitest::Test
 
     ['a: between', 'b: near', 'c: regex', 'd: gte'].each { |field| assert_includes errors, field }
     assert_match %r{grades with the judge, but evals/config.yml has no judge}, errors
-    assert_match(/no eval nope in evals/, Eval::Check.new.run(only: 'nope').errors.join)
+    assert_match(/no eval "nope" in evals/, Eval::Check.new.run(only: 'nope').errors.join)
     assert_nil runner([]).estimate['usd'], 'a price list left empty reads as no price'
   end
 
@@ -370,7 +404,7 @@ class AppEvalTest < Minitest::Test
   end
 
   def write_eval(name, source)
-    file = File.join(@app, 'evals', name, 'eval.rb')
+    file = File.join(@app, 'evals', name, CHECKPOINT, 'eval.rb')
     FileUtils.mkdir_p(File.dirname(file))
     File.write(file, source)
     Eval.reset!
@@ -378,6 +412,18 @@ class AppEvalTest < Minitest::Test
   end
 
   def write_dataset(name, rows)
-    Eval::Store.write_jsonl(File.join(@app, 'evals', name, 'datasets.jsonl'), rows)
+    Eval::Store.write_jsonl(File.join(@app, 'evals', name, CHECKPOINT, 'cases.jsonl'), rows)
+  end
+
+  def write_labels(name, rows)
+    Eval::Store.write_jsonl(File.join(@app, 'evals', name, CHECKPOINT, 'labels.jsonl'), rows)
+  end
+
+  def with_env(values)
+    previous = values.keys.to_h { |key| [key, ENV.fetch(key, nil)] }
+    values.each { |key, value| ENV[key] = value }
+    yield
+  ensure
+    previous.each { |key, value| ENV[key] = value }
   end
 end

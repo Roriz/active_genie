@@ -2,10 +2,11 @@
 
 module ActiveGenie
   module Eval
-    # Labels drafted rows with two blind passes and writes the outcome into each row's `status`:
+    # Labels drafted rows with two blind passes. A drafted row is written with "status": "draft", and
+    # its status is computed from the passes every time the checkpoint is read; nothing is written back:
     #
-    #   evals/<name>/datasets.jsonl  the rows; a drafted row starts with "status": "draft"
-    #   evals/<name>/gold.jsonl      the passes: { "id", "pass": "a" | "b", "labeler", "values" }
+    #   evals/<name>/<checkpoint>/cases.jsonl   the rows
+    #   evals/<name>/<checkpoint>/labels.jsonl  the passes: { "id", "pass": "a" | "b", "labeler", "values" }
     #
     # Two people (or a person and a model, or two models) answer each draft without seeing its gold;
     # `blind` prints what they get. A field is agreed when the gold accepts both passes' values, using
@@ -17,25 +18,36 @@ module ActiveGenie
     #   queued     anything else: waits for a person
     #
     # A person settles a queued row by editing its gold (or keeping it) and setting "status": "decided",
-    # or takes a row out with "excluded". Labeling never touches those, nor rows without a status.
+    # or takes a row out with "excluded". Those, and rows without a status, are never computed.
     module Labeling
+      # `rows` with their computed statuses; `queue` the open fields of the queued rows.
+      Statuses = Struct.new(:rows, :queue, keyword_init: true) do
+        def count(status) = rows.count { |row| row['status'] == status }
+      end
+
       module_function
 
-      def merge(definition)
-        rows = Store.rows(definition)
+      # A custom grader has no gold fields to compare, so its drafts stay drafts until a person sets
+      # "decided" or "excluded".
+      def statuses(definition)
+        rows = Store.stored_rows(definition)
+        return Statuses.new(rows:, queue: []) if definition.custom_grader? || rows.none? { |r| r['status'] == 'draft' }
+
         passes = passes(definition)
         queue = []
         rows = rows.map do |row|
-          next row unless Store::LABELED.include?(row['status'])
+          next row unless row['status'] == 'draft' && row['gold'].is_a?(Hash) # `check` reports a missing gold
 
           open = open_fields(definition, row, passes)
           queue.concat(open) if (status = status(row, open)) == 'queued'
           row.merge('status' => status)
         end
-        Store.write_rows(definition, rows)
-        counts = Hash.new(0).merge(rows.map { |r| r['status'] }.tally)
-        { confirmed: counts['confirmed'], queued: counts['queued'], dropped: counts['dropped'], draft: counts['draft'],
-          queue: }
+        Statuses.new(rows:, queue:)
+      end
+
+      # The rows still waiting for labels (draft or queued), which a baseline leaves out.
+      def waiting(definition)
+        Store.rows(definition).select { |row| %w[draft queued].include?(row['status']) }
       end
 
       # What a blind labeler sees: the drafts still waiting for a pass, without their gold or why, but
@@ -62,7 +74,7 @@ module ActiveGenie
       def passes(definition)
         labels = Store.labels(definition).reject { |r| r['error'] }
         odd = labels.map { |r| r['pass'] }.uniq - %w[a b]
-        raise InvalidLabelPassError.new(definition.name, odd) if odd.any?
+        raise InvalidLabelPassError.new(definition.ref, odd) if odd.any?
 
         %w[a b].to_h { |p| [p, labels.select { |r| r['pass'] == p }.to_h { |r| [r['id'], r] }] }
       end
@@ -95,7 +107,7 @@ module ActiveGenie
       # gold's own field names, `score` for band and rubric (a number, or {"text", "twin"} numbers for a
       # twin row), `list` for list, `winner` for winner ("a", "b" or "either", in the row's own terms).
       def fields(definition, gold)
-        raise CustomGraderLabelingError, definition.name if definition.custom_grader?
+        raise CustomGraderLabelingError, definition.ref if definition.custom_grader?
 
         case definition.grader
         when 'fields' then gold.fetch('fields')
@@ -111,13 +123,13 @@ module ActiveGenie
         when 'band', 'rubric' then scored_within?(spec, value, twin:)
         when 'winner'
           unless value.nil? || Graders::Winner::SIDES.include?(value)
-            raise InvalidWinnerLabelError.new(definition.name, value)
+            raise InvalidWinnerLabelError.new(definition.ref, value)
           end
 
           value == spec['winner']
         when 'list'
           return false if Matchers.absent?(value)
-          raise InvalidListLabelError.new(definition.name, value) unless value.is_a?(Array)
+          raise InvalidListLabelError.new(definition.ref, value) unless value.is_a?(Array)
 
           Graders::List.pass?(spec, value)
         else

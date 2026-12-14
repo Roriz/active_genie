@@ -47,7 +47,7 @@ module ActiveGenie
         when 'list' then List.grade(gold, output)
         when 'rubric' then Rubric.grade(gold, output)
         when 'winner' then Winner.grade(gold, output)
-        else raise UnknownGraderError.new(definition.name, definition.grader)
+        else raise UnknownGraderError.new(definition.ref, definition.grader)
         end
       end
 

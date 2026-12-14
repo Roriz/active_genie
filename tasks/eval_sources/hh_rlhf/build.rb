@@ -3,31 +3,34 @@
 # Drafts comparator cases from Anthropic's hh-rlhf, helpful-base test split (MIT, see NOTICE.md in
 # this folder).
 #
-#   bundle exec ruby evals/comparator/sources/hh_rlhf/build.rb
+#   bundle exec ruby tasks/eval_sources/hh_rlhf/build.rb
 #
 # Reads the split from data/helpful-base-test.jsonl.gz, a verbatim copy of the upstream file at a
 # pinned revision (URL below), and checks its SHA-256. Each row is one conversation with two
 # possible last replies, and a crowdworker's pick of the more helpful one. The picks are noisy, so
-# the cases are added to evals/comparator/datasets.jsonl as drafts: a case runs only when two blind
-# labeling passes agree with the crowdworker (`rake active_genie:eval:label EVAL=comparator`);
-# otherwise it is dropped, not queued. Both variants (by_debate and by_fight) run the same cases, so
-# the two methods are compared on paired cases.
+# the cases are added to the cases.jsonl of the newest comparator checkpoint as drafts: a case runs
+# only when two blind labeling passes agree with the crowdworker (`rake active_genie:eval:label
+# EVAL=comparator` reports them); otherwise it is dropped, not queued. Both variants (by_debate and
+# by_fight) run the same cases, so the two methods are compared on paired cases. A frozen checkpoint
+# never changes, so start a new one first (`rake "active_genie:eval:checkpoint[comparator,slug]"`).
 #
 # Picks short, benign conversations whose two replies are both real answers, half where the picked
 # reply is the longer one and half where it is the shorter one, so length alone cannot win. Which
 # reply is player_a is decided by a hash of the case, so the gold is a mix of "a" and "b".
-# Re-running adds only ids the dataset does not have yet, so it never touches a row already labeled.
+# Re-running adds only ids the checkpoint does not have yet, so it never touches a row already labeled.
+#
+# This folder is in tasks/, which the gem doesn't ship; the checkpoint keeps only the NOTICE.md.
 
 require 'zlib'
-require_relative '../../../../lib/active_genie'
-require_relative '../../../../lib/active_genie/eval'
+require_relative '../../../lib/active_genie'
+require_relative '../../../lib/active_genie/eval'
 
 module HhRlhfSource
   # Provenance: FILE is this upstream file, unmodified. Fetch it and compare SHA-256s to check.
   REVISION = '09be8c5bbc57cb3887f3a9732ad6aa7ec602a1fa'
   URL = "https://huggingface.co/datasets/Anthropic/hh-rlhf/resolve/#{REVISION}/helpful-base/test.jsonl.gz".freeze
   SHA256 = '8be3fc1a13b27901631696f2be6f184c799f1baeaf145f53ac5db24960adc37b'
-  REPO = File.expand_path('../../../..', __dir__)
+  REPO = File.expand_path('../../..', __dir__)
   FILE = File.join(__dir__, 'data', 'helpful-base-test.jsonl.gz')
   PER_LENGTH_SIDE = 40
 
@@ -60,12 +63,17 @@ module HhRlhfSource
 
     ActiveGenie::Eval.app_root = REPO
     definition = ActiveGenie::Eval.fetch('comparator')
-    rows = ActiveGenie::Eval::Store.rows(definition)
+    if ActiveGenie::Eval::Checkpoint.frozen?(definition.dir)
+      abort "#{definition.ref} is frozen by its baseline. Start a new checkpoint first: " \
+            'rake "active_genie:eval:checkpoint[comparator,more_hh_rlhf]"'
+    end
+
+    rows = ActiveGenie::Eval::Store.stored_rows(definition)
     known = rows.to_set { |r| r['id'] }
     added = picked.sort_by { |c| c[:id] }.reject { |c| known.include?(c[:id]) }.map { |c| draft(c) }
-    ActiveGenie::Eval::Store.write_rows(definition, (rows + added).sort_by { |r| r['id'] })
-    puts "comparator: #{added.size} new drafts (#{picked.size} picked from #{candidates.size} candidates)"
-    puts 'Label them (rake active_genie:eval:blind EVAL=comparator),'
+    ActiveGenie::Eval::Store.write_jsonl(definition.path('cases.jsonl'), (rows + added).sort_by { |r| r['id'] })
+    puts "#{definition.ref}: #{added.size} new drafts (#{picked.size} picked from #{candidates.size} candidates)"
+    puts 'Label them (rake active_genie:eval:blind EVAL=comparator, answers into labels.jsonl),'
     puts 'then rake active_genie:eval:label EVAL=comparator'
   end
 

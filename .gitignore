@@ -9,6 +9,3 @@ node_modules/
 cache/
 
 docs/.vitepress/dist
-
-# outputs of the old eval/ layout, from before evals/ (safe to delete); evals/.gitignore covers the new runs
-eval/runs/

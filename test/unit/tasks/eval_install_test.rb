@@ -30,12 +30,16 @@ class EvalInstallTest < Minitest::Test
     assert_equal File.read(File.join(ActiveGenieEvalInstall::TEMPLATES, 'gitignore')), File.read(File.join(@app, 'evals', '.gitignore'))
   end
 
-  def test_new_installs_first_and_never_overwrites
+  def test_new_writes_a_first_checkpoint_installs_first_and_never_overwrites
     out, = capture_io { EvalInstallTasks.invoke('new', 'ticket_router') }
-    eval_rb = File.join(@app, 'evals', 'ticket_router', 'eval.rb')
+    eval_rbs = Dir.glob(File.join(@app, 'evals', 'ticket_router', '*', 'eval.rb'))
+    eval_rb = eval_rbs.first
+    checkpoint = File.basename(File.dirname(eval_rb))
 
+    assert_equal 1, eval_rbs.size
+    assert_match(/\A\d{14}_initial\z/, checkpoint, 'a Rails-migration-style folder: <timestamp>_initial')
     assert_match(%r{create  evals/config.yml}, out, 'installs when evals/config.yml is missing')
-    assert_match(%r{create  evals/ticket_router/datasets.jsonl}, out)
+    assert_match(%r{create  evals/ticket_router/#{checkpoint}/cases.jsonl}, out)
     assert_match(/ActiveGenie::Eval.define 'ticket_router'/, File.read(eval_rb))
     assert_match(/TicketRouter.new/, File.read(eval_rb), 'the template gets the class name')
 
@@ -43,7 +47,14 @@ class EvalInstallTest < Minitest::Test
     out, = capture_io { EvalInstallTasks.invoke('new', 'ticket_router') }
 
     assert_equal '# mine', File.read(eval_rb)
-    assert_equal "  exists  evals/ticket_router/eval.rb\n  exists  evals/ticket_router/datasets.jsonl\n", out
+    assert_equal "  exists  evals/ticket_router/#{checkpoint}/eval.rb\n  exists  evals/ticket_router/#{checkpoint}/cases.jsonl\n",
+                 out, 'an eval with a checkpoint keeps it'
+  end
+
+  def test_new_takes_a_slug_for_the_first_checkpoint
+    capture_io { EvalInstallTasks.invoke('new', 'ticket_router', 'baseline_set') }
+
+    assert_match(%r{/\d{14}_baseline_set/eval.rb\z}, Dir.glob(File.join(@app, 'evals', 'ticket_router', '*', 'eval.rb')).join)
   end
 
   def test_new_rejects_a_name_that_is_not_snake_case

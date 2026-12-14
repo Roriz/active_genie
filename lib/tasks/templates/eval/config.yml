@@ -26,3 +26,7 @@ default_tokens_per_call: { input: 3000, output: 1000 }
 
 # Cases run in parallel threads. Keep it at 1 if your feature isn't thread-safe.
 concurrency: 1
+
+# How many checkpoints (evals/<name>/<timestamp>_<slug>/) an eval keeps before
+# `active_genie:eval:check` warns. Nothing is deleted for you: remove the oldest folders by hand.
+keep_checkpoints: 3

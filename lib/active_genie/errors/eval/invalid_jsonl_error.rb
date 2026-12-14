@@ -4,7 +4,7 @@ require_relative 'error'
 
 module ActiveGenie
   module Eval
-    # A line of a .jsonl file (datasets, gold, judge verdicts) isn't valid JSON.
+    # A line of a .jsonl file (cases, labels, judge verdicts) isn't valid JSON.
     class InvalidJsonlError < Error
       CODE = 'AG-E215'
       MESSAGE = '%<file>s:%<line>s is not valid JSON: %<error>s'

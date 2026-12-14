@@ -1,3 +1,4 @@
-# Outputs of your working tree: cached per case, never committed. Baselines and judge verdicts are.
-*/runs/
+# Outputs of your working tree, per checkpoint: cached per case, never committed. Baselines and judge
+# verdicts are.
+*/*/runs/
 *.tmp
