@@ -30,6 +30,12 @@ module ActiveGenie
           false
         end
 
+        # Models carrying `/` (OpenRouter `vendor/model`) or `:` (Bedrock `...:0`, Ollama `model:tag`)
+        # are namespaced and must not be claimed by native substring matchers.
+        def namespaced_model?(model)
+          model.include?('/') || model.include?(':')
+        end
+
         # Returns a hash representation of the configuration.
         # @param config [Hash] Additional key-value pairs to merge into the hash.
         # @return [Hash] The configuration settings as a hash.

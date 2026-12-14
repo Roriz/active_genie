@@ -53,6 +53,12 @@ namespace :test do
       'deepseek' => ['DEEPSEEK_API_KEY'],
       'openrouter' => ['OPENROUTER_API_KEY'],
       'azure' => ['AZURE_OPENAI_API_KEY'],
+      'mistral' => ['MISTRAL_API_KEY'],
+      'xai' => ['XAI_API_KEY'],
+      'groq' => ['GROQ_API_KEY'],
+      'cerebras' => ['CEREBRAS_API_KEY'],
+      'bedrock' => %w[AWS_BEARER_TOKEN_BEDROCK AWS_ACCESS_KEY_ID],
+      'vertex' => %w[GOOGLE_VERTEX_ACCESS_TOKEN GOOGLE_APPLICATION_CREDENTIALS GOOGLE_VERTEX_CREDENTIALS_JSON],
       'local' => []
     }
     keys = required_keys[provider]
@@ -133,6 +139,24 @@ def reset_environment_variables
     AZURE_OPENAI_ENDPOINT
     AZURE_OPENAI_DEPLOYMENT
     AZURE_OPENAI_API_VERSION
+    MISTRAL_API_KEY
+    XAI_API_KEY
+    GROQ_API_KEY
+    CEREBRAS_API_KEY
+    AWS_BEARER_TOKEN_BEDROCK
+    AWS_ACCESS_KEY_ID
+    AWS_SECRET_ACCESS_KEY
+    AWS_SESSION_TOKEN
+    AWS_REGION
+    AWS_DEFAULT_REGION
+    BEDROCK_MODEL
+    GOOGLE_VERTEX_ACCESS_TOKEN
+    GOOGLE_APPLICATION_CREDENTIALS
+    GOOGLE_VERTEX_CREDENTIALS_JSON
+    GOOGLE_CLOUD_PROJECT
+    VERTEX_PROJECT_ID
+    GOOGLE_CLOUD_LOCATION
+    VERTEX_LOCATION
     PROVIDER_NAME
   ].each { |var| ENV[var] = nil }
 end

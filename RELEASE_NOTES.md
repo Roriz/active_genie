@@ -20,9 +20,20 @@
     (`<endpoint>/openai/deployments/<deployment>/chat/completions?api-version=...`) and the
     `api-key` header (`AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`,
     `AZURE_OPENAI_API_VERSION`).
+  - **Mistral (`:mistral`), xAI (`:xai`), Groq (`:groq`), and Cerebras (`:cerebras`):** built-in
+    OpenAI-compatible providers (`MISTRAL_API_KEY`, `XAI_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY`)
+    with automatic model routing for Mistral (`mistral*`/`codestral*`) and xAI (`grok*`).
+  - **AWS Bedrock (`:bedrock`):** zero-dependency Converse API client (`/model/{id}/converse`) with
+    stdlib AWS SigV4 signing (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` /
+    `AWS_REGION`) or Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`), automatic merging of consecutive
+    same-role turns, forced `toolChoice` fallback to `auto`, and Bedrock model ID routing.
+  - **Google Vertex AI (`:vertex`):** zero-dependency regional/global Vertex Gemini client reusing
+    `GoogleProvider` with stdlib RS256 Service Account JWT exchange + in-memory token caching
+    (`GOOGLE_APPLICATION_CREDENTIALS` / `GOOGLE_VERTEX_CREDENTIALS_JSON`) or OAuth access token
+    (`GOOGLE_VERTEX_ACCESS_TOKEN`).
   - **Custom named providers via `config.providers.add`:** register any OpenAI-compatible provider
-    (Groq, Mistral, xAI, Cerebras, Together, or internal gateways) with keyword options
-    (`config.providers.add(:groq, api_key: ..., api_url: ..., default_model: ...)`) or a
+    (Together, Fireworks, or internal gateways) with keyword options
+    (`config.providers.add(:together, api_key: ..., api_url: ..., default_model: ...)`) or a
     `ProviderBase` subclass.
 
 ## Behavior changes to check before upgrading

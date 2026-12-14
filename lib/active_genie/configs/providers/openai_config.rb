@@ -29,7 +29,7 @@ module ActiveGenie
         end
 
         def valid_model?(model)
-          !model.include?('/') && model.include?('gpt')
+          !namespaced_model?(model) && model.include?('gpt')
         end
       end
     end

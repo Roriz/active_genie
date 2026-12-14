@@ -1,0 +1,32 @@
+{
+  "id": "chatcmpl-cerebras-extractor",
+  "object": "chat.completion",
+  "created": 1760000000,
+  "model": "llama-3.3-70b",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "index": 0,
+            "id": "call_00_ox8zGqwE9pGUNRgC4odXD5CQ",
+            "type": "function",
+            "function": {
+              "name": "data_extractor",
+              "arguments": "{\"name\": \"John Doe\", \"name_explanation\": \"The name 'John Doe' is explicitly stated in the text.\", \"name_accuracy\": 100, \"age\": 25, \"age_explanation\": \"The age '25 years old' is explicitly stated in the text.\", \"age_accuracy\": 100, \"profession\": \"software engineer\", \"profession_explanation\": \"The profession 'software engineer' is explicitly stated in the text.\", \"profession_accuracy\": 100}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 749,
+    "completion_tokens": 115,
+    "total_tokens": 864
+  }
+}

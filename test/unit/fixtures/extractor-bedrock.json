@@ -1,0 +1,35 @@
+{
+  "output": {
+    "message": {
+      "role": "assistant",
+      "content": [
+        {
+          "toolUse": {
+            "toolUseId": "tooluse_bedrock_extractor",
+            "name": "data_extractor",
+            "input": {
+              "name": "John Doe",
+              "name_explanation": "The name 'John Doe' is explicitly stated in the text.",
+              "name_accuracy": 100,
+              "age": 25,
+              "age_explanation": "The age '25 years old' is explicitly stated in the text.",
+              "age_accuracy": 100,
+              "profession": "software engineer",
+              "profession_explanation": "The profession 'software engineer' is explicitly stated in the text.",
+              "profession_accuracy": 100
+            }
+          }
+        }
+      ]
+    }
+  },
+  "stopReason": "tool_use",
+  "usage": {
+    "inputTokens": 749,
+    "outputTokens": 115,
+    "totalTokens": 864
+  },
+  "metrics": {
+    "latencyMs": 412
+  }
+}

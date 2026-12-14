@@ -104,7 +104,8 @@ end
 
 **Raised when** `config.providers.default` or the `PROVIDER_NAME` environment variable names a
 provider ActiveGenie doesn't know. Built-in providers are `openai`, `google`, `anthropic`,
-`deepseek`, `openrouter`, `local` and `azure`.
+`deepseek`, `openrouter`, `local`, `azure`, `mistral`, `xai`, `groq`, `cerebras`, `bedrock` and
+`vertex`.
 
 **How to fix:** use one of the built-in names, or register a custom OpenAI-compatible provider first
 with `config.providers.add(:my_provider, api_key: ..., api_url: ..., default_model: ...)`.
@@ -115,8 +116,9 @@ with `config.providers.add(:my_provider, api_key: ..., api_url: ..., default_mod
 
 **Raised when** `config.llm.model` is set, no provider is named next to it, and no valid provider
 recognises the model. ActiveGenie picks the provider from the model name: `vendor/model` names
-containing `/` route to OpenRouter; otherwise `gpt` maps to OpenAI, `claude` to Anthropic,
-`gemini` to Google and `deepseek` to DeepSeek.
+containing `/` route to OpenRouter; Bedrock IDs (`anthropic.*`, `amazon.*`, `meta.*`, etc.) route to
+Bedrock; otherwise `gpt` maps to OpenAI, `claude` to Anthropic, `gemini` to Google, `deepseek` to
+DeepSeek, `mistral`/`codestral` to Mistral and `grok` to xAI.
 
 **How to fix:** set the provider next to the model, for any other name (`o3`, a fine-tune, a gateway
 model):
