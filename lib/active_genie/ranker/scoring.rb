@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require_relative '../utils/fiber_by_batch'
-require_relative 'values/players'
+require_relative 'players'
 
 module ActiveGenie
   module Ranker
@@ -11,7 +11,7 @@ module ActiveGenie
       end
 
       def initialize(players, criteria, juries: [], config: nil)
-        @players = Values::Players.new(players)
+        @players = Players.new(players)
         @criteria = criteria
         @initial_config = config
         @juries = Array(juries).compact.uniq

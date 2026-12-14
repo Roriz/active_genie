@@ -1,3 +1,30 @@
+# ActiveGenie Unreleased
+
+## Behavior changes to check before upgrading
+
+- **`Ranker::Values::Player` and `Players` moved to `Ranker::Player` and `Ranker::Players` (#121).**
+  Because they track mutable scoring, Elo and elimination state, they now live directly in
+  `lib/active_genie/ranker/{player,players}.rb` instead of `ranker/values/` (no aliases).
+  - **`Player#[]` is now an explicit whitelisted lookup** over `Player::ATTRIBUTES` instead of
+    `method_missing` forwarding to `send`; unknown or mutating keys return `nil`.
+  - **`Players` includes `Enumerable` with explicit methods** (`each`, `size`, `length`, `empty?`,
+    `[]`, `last`) instead of forwarding every unknown method to the inner Array via `method_missing`.
+  - **Duplicate items in `Players` stay distinct.** When two entries have the same content/id,
+    subsequent occurrences get a deterministic `_2`, `_3`, … suffix so Elo and Free-for-All no
+    longer collapse identical items into one key.
+  - **`Player#name` fallback** safely stringifies any content and truncates to 30 characters
+    (`Player::NAME_PREVIEW_LENGTH`, was `content[0..10]`).
+- **`ActiveGenie::Result` cleanup (#121).**
+  - **`Result#explanation` is removed.** Use `#reasoning`.
+  - **`Result#to_s` now returns `data.to_s`** instead of `to_h.to_s`. Use `#to_h` or `#to_json` for
+    the full hash/JSON representation.
+  - **`Result#==`** compares `data`, `reasoning`, and `metadata` by value.
+- **`ActiveGenie::BaseModule` moved from `lib/active_genie/utils/base_module.rb` to
+  `lib/active_genie/base_module.rb` (#121).** The constant name `ActiveGenie::BaseModule` is
+  unchanged.
+
+---
+
 # ActiveGenie v1.0.0.rc2 Release Notes
 
 The second release candidate for 1.0. This release ships the `ActiveGenie::Eval` checkpoint engine

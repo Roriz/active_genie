@@ -196,7 +196,7 @@ Every module returns an `ActiveGenie::Result` with the same three accessors.
 | Accessor | Contents |
 | :--- | :--- |
 | `data` | The answer. Its type depends on the module (see the table below). |
-| `reasoning` | Why the module produced that answer. Aliased as `explanation`. |
+| `reasoning` | Why the module produced that answer, or `nil` when a module does not return one. |
 | `metadata` | The full underlying response, useful for debugging and auditing. String keys. |
 
 `data` is deliberately narrow. It holds the single thing you asked for rather than a wrapper around it:
@@ -211,8 +211,13 @@ Every module returns an `ActiveGenie::Result` with the same three accessors.
 | `Ranker.call` | Array | Your items, best first |
 
 ```ruby
-result.to_h    # => { data: ..., reasoning: "...", metadata: {...} }
-result.to_json # => "{\"data\":...}"
+result.data      # => the narrow answer (Numeric, Hash, String, Array)
+result.reasoning # => "Why this answer was chosen..." (or nil)
+result.metadata  # => { ... } full underlying response for debugging
+result.to_s      # => result.data.to_s
+result.to_h      # => { data: ..., reasoning: "...", metadata: {...} }
+result.to_json   # => "{\"data\":...}"
+result == other  # => true when data, reasoning, and metadata all match
 ```
 
 > [!TIP]
