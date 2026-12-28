@@ -52,6 +52,7 @@ namespace :test do
       'google' => %w[GENERATIVE_LANGUAGE_GOOGLE_API_KEY GEMINI_API_KEY],
       'deepseek' => ['DEEPSEEK_API_KEY'],
       'openrouter' => ['OPENROUTER_API_KEY'],
+      'trustedrouter' => ['TRUSTEDROUTER_API_KEY'],
       'azure' => ['AZURE_OPENAI_API_KEY'],
       'mistral' => ['MISTRAL_API_KEY'],
       'xai' => ['XAI_API_KEY'],
@@ -131,6 +132,8 @@ def reset_environment_variables
     OPENROUTER_API_KEY
     OPENROUTER_HTTP_REFERER
     OPENROUTER_APP_TITLE
+    TRUSTEDROUTER_API_KEY
+    TRUSTEDROUTER_APP_TITLE
     LOCAL_API_URL
     OLLAMA_HOST
     LOCAL_MODEL

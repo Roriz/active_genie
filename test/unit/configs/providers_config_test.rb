@@ -106,7 +106,7 @@ module ActiveGenie
 
         config.providers.remove(%w[google anthropic])
 
-        assert_equal %i[openai deepseek openrouter local azure mistral xai groq cerebras bedrock vertex],
+        assert_equal %i[openai deepseek openrouter trustedrouter local azure mistral xai groq cerebras bedrock vertex],
                      config.providers.all.keys
       end
 

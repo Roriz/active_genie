@@ -88,8 +88,8 @@ The codes come in three groups: `AG-E0xx` for configuration, `AG-E1xx` for provi
 
 **How to fix:** set the key of at least one provider from its environment variable
 (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`,
-or `AZURE_OPENAI_API_KEY` with `AZURE_OPENAI_ENDPOINT`), point to a local server (`LOCAL_API_URL`
-or `OLLAMA_HOST`), or configure a provider in Ruby. See
+`TRUSTEDROUTER_API_KEY`, or `AZURE_OPENAI_API_KEY` with `AZURE_OPENAI_ENDPOINT`), point to a local
+server (`LOCAL_API_URL` or `OLLAMA_HOST`), or configure a provider in Ruby. See
 [choosing a provider](/reference/config#choosing-a-provider).
 
 ```ruby
@@ -104,8 +104,8 @@ end
 
 **Raised when** `config.providers.default` or the `PROVIDER_NAME` environment variable names a
 provider ActiveGenie doesn't know. Built-in providers are `openai`, `google`, `anthropic`,
-`deepseek`, `openrouter`, `local`, `azure`, `mistral`, `xai`, `groq`, `cerebras`, `bedrock` and
-`vertex`.
+`deepseek`, `openrouter`, `trustedrouter`, `local`, `azure`, `mistral`, `xai`, `groq`, `cerebras`,
+`bedrock` and `vertex`.
 
 **How to fix:** use one of the built-in names, or register a custom OpenAI-compatible provider first
 with `config.providers.add(:my_provider, api_key: ..., api_url: ..., default_model: ...)`.
@@ -116,9 +116,10 @@ with `config.providers.add(:my_provider, api_key: ..., api_url: ..., default_mod
 
 **Raised when** `config.llm.model` is set, no provider is named next to it, and no valid provider
 recognises the model. ActiveGenie picks the provider from the model name: `vendor/model` names
-containing `/` route to OpenRouter; Bedrock IDs (`anthropic.*`, `amazon.*`, `meta.*`, etc.) route to
-Bedrock; otherwise `gpt` maps to OpenAI, `claude` to Anthropic, `gemini` to Google, `deepseek` to
-DeepSeek, `mistral`/`codestral` to Mistral and `grok` to xAI.
+containing `/` route to OpenRouter, or to TrustedRouter when only TrustedRouter has a key; Bedrock IDs
+(`anthropic.*`, `amazon.*`, `meta.*`, etc.) route to Bedrock; otherwise `gpt` maps to OpenAI,
+`claude` to Anthropic, `gemini` to Google, `deepseek` to DeepSeek, `mistral`/`codestral` to Mistral
+and `grok` to xAI.
 
 **How to fix:** set the provider next to the model, for any other name (`o3`, a fine-tune, a gateway
 model):

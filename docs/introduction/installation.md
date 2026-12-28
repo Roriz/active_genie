@@ -3,7 +3,7 @@
 ## Requirements
 
 - Ruby 3.4.0 or newer
-- An API key for a supported provider (OpenAI, Anthropic, DeepSeek, Google, OpenRouter, Azure OpenAI, or any OpenAI-compatible API), or a local server (Ollama, llama.cpp, LM Studio, vLLM)
+- An API key for a supported provider (OpenAI, Anthropic, DeepSeek, Google, OpenRouter, TrustedRouter, Azure OpenAI, or any OpenAI-compatible API), or a local server (Ollama, llama.cpp, LM Studio, vLLM)
 
 ActiveGenie has one runtime dependency, `async`, which it uses to issue provider requests concurrently.
 
@@ -53,6 +53,7 @@ Each provider has its own environment variable:
 | DeepSeek | `DEEPSEEK_API_KEY` |
 | Google | `GENERATIVE_LANGUAGE_GOOGLE_API_KEY`, falling back to `GEMINI_API_KEY` |
 | OpenRouter | `OPENROUTER_API_KEY` |
+| [TrustedRouter](https://trustedrouter.com/console/api-keys?utm_source=activegenie) | `TRUSTEDROUTER_API_KEY` |
 | Azure OpenAI | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` |
 | Mistral | `MISTRAL_API_KEY` |
 | xAI | `XAI_API_KEY` |

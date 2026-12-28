@@ -11,6 +11,9 @@
     `HTTP-Referer` (`OPENROUTER_HTTP_REFERER`) and `X-Title` (`OPENROUTER_APP_TITLE`) headers.
     Model names containing `/` (`vendor/model`) route directly to OpenRouter without colliding with
     OpenAI, Anthropic, Google, or DeepSeek substring matching.
+  - **TrustedRouter (`:trustedrouter`):** built-in support via `TRUSTEDROUTER_API_KEY`, with an `X-Title`
+    header (`TRUSTEDROUTER_APP_TITLE`, `ActiveGenie` by default). It takes `vendor/model` names when
+    OpenRouter has no key, or when it is `config.providers.default`.
   - **Local servers (`:local`):** built-in keyless support for Ollama, llama.cpp `llama-server`,
     LM Studio, and vLLM with automatic `response_format: { type: 'json_object' }` fallback when a
     local model does not support tool calling. Opt-in via `LOCAL_API_URL`, `OLLAMA_HOST`,

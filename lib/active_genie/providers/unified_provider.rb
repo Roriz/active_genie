@@ -5,6 +5,7 @@ require_relative 'anthropic_provider'
 require_relative 'google_provider'
 require_relative 'deepseek_provider'
 require_relative 'openrouter_provider'
+require_relative 'trustedrouter_provider'
 require_relative 'local_provider'
 require_relative 'azure_provider'
 require_relative 'mistral_provider'
@@ -25,6 +26,7 @@ module ActiveGenie
           google: GoogleProvider,
           deepseek: DeepseekProvider,
           openrouter: OpenrouterProvider,
+          trustedrouter: TrustedrouterProvider,
           local: LocalProvider,
           azure: AzureProvider,
           mistral: MistralProvider,

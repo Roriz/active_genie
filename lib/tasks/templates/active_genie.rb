@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
 ActiveGenie.configure do |config|
-  # Built-in providers: openai, anthropic, google, deepseek, openrouter, local, azure,
-  #                     mistral, xai, groq, cerebras, bedrock, vertex
+  # Built-in providers: openai, anthropic, google, deepseek, openrouter, trustedrouter,
+  #                     local, azure, mistral, xai, groq, cerebras, bedrock, vertex
   # config.providers.openai.api_key = ENV['OPENAI_API_KEY']
   # config.providers.openai.organization = ENV['OPENAI_ORGANIZATION']
   # config.providers.openai.api_url = 'https://api.openai.com/v1'
   # config.providers.openrouter.api_key = ENV['OPENROUTER_API_KEY']
+  # config.providers.trustedrouter.api_key = ENV['TRUSTEDROUTER_API_KEY']
   # config.providers.local.api_url = 'http://localhost:11434/v1'
   # config.providers.local.default_model = 'llama3.2'
   # config.providers.azure.api_key = ENV['AZURE_OPENAI_API_KEY']

@@ -10,8 +10,8 @@ module ActiveGenie
     FIX = <<~FIX
       Set the API key of at least one provider from its environment variable
       (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY, OPENROUTER_API_KEY,
-      MISTRAL_API_KEY, XAI_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY, AZURE_OPENAI_API_KEY,
-      AWS_BEARER_TOKEN_BEDROCK / AWS_ACCESS_KEY_ID, or GOOGLE_VERTEX_ACCESS_TOKEN),
+      TRUSTEDROUTER_API_KEY, MISTRAL_API_KEY, XAI_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY,
+      AZURE_OPENAI_API_KEY, AWS_BEARER_TOKEN_BEDROCK / AWS_ACCESS_KEY_ID, or GOOGLE_VERTEX_ACCESS_TOKEN),
       point to a local server (LOCAL_API_URL or OLLAMA_HOST), or configure a provider in Ruby:
 
         ActiveGenie.configure do |config|

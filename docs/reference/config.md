@@ -42,7 +42,7 @@ The valid top-level sections are `providers`, `llm`, `log`, `ranker`, `extractor
 
 ## Providers (`config.providers`)
 
-ActiveGenie ships with thirteen built-in providers: OpenAI, Anthropic, DeepSeek, Google, OpenRouter, Local, Azure OpenAI, Mistral, xAI, Groq, Cerebras, AWS Bedrock, and Google Vertex AI. Cloud providers read their credentials from the environment automatically; `local` is opt-in so it never hijacks calls on machines without a local server.
+ActiveGenie ships with fourteen built-in providers: OpenAI, Anthropic, DeepSeek, Google, OpenRouter, TrustedRouter, Local, Azure OpenAI, Mistral, xAI, Groq, Cerebras, AWS Bedrock, and Google Vertex AI. Cloud providers read their credentials from the environment automatically; `local` is opt-in so it never hijacks calls on machines without a local server.
 
 | Provider | Key | Environment variables | Default model | Default API URL |
 | :--- | :--- | :--- | :--- | :--- |
@@ -51,6 +51,7 @@ ActiveGenie ships with thirteen built-in providers: OpenAI, Anthropic, DeepSeek,
 | DeepSeek | `:deepseek` | `DEEPSEEK_API_KEY` | `deepseek-flash` | `https://api.deepseek.com/v1` |
 | Google | `:google` | `GENERATIVE_LANGUAGE_GOOGLE_API_KEY`, falling back to `GEMINI_API_KEY` | `gemini-3.8-flash` | `https://generativelanguage.googleapis.com` |
 | OpenRouter | `:openrouter` | `OPENROUTER_API_KEY` (optional: `OPENROUTER_HTTP_REFERER`, `OPENROUTER_APP_TITLE`) | `openai/gpt-5.6-luna` | `https://openrouter.ai/api/v1` |
+| TrustedRouter | `:trustedrouter` | `TRUSTEDROUTER_API_KEY` (optional: `TRUSTEDROUTER_APP_TITLE`) | `openai/gpt-5.6-luna` | `https://api.trustedrouter.com/v1` |
 | Local | `:local` | `LOCAL_API_URL` or `OLLAMA_HOST` (optional: `LOCAL_MODEL`, `LOCAL_API_KEY`) | `llama3.2` | `http://localhost:11434/v1` |
 | Azure OpenAI | `:azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` (optional: `AZURE_OPENAI_API_VERSION`) | `AZURE_OPENAI_DEPLOYMENT` | `AZURE_OPENAI_ENDPOINT` |
 | Mistral | `:mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | `https://api.mistral.ai/v1` |
@@ -70,7 +71,7 @@ ActiveGenie.configure do |config|
 end
 ```
 
-You usually don't need to set it. ActiveGenie resolves the provider from the model name: names containing `/` (`vendor/model`, such as `openai/gpt-5.6-luna`) route to OpenRouter; Bedrock IDs (`anthropic.*`, `us.anthropic.*`, `amazon.*`, `meta.*`, `mistral.*`, `deepseek.*` with `:`) route to AWS Bedrock; otherwise `gpt-*` maps to OpenAI, `claude-*` to Anthropic, `deepseek-*` to DeepSeek, `gemini-*` to Google, `mistral*`/`codestral*` to Mistral, and `grok*` to xAI. Setting a model is enough:
+You usually don't need to set it. ActiveGenie resolves the provider from the model name: names containing `/` (`vendor/model`, such as `openai/gpt-5.6-luna`) route to OpenRouter, or to TrustedRouter when only TrustedRouter has a key; Bedrock IDs (`anthropic.*`, `us.anthropic.*`, `amazon.*`, `meta.*`, `mistral.*`, `deepseek.*` with `:`) route to AWS Bedrock; otherwise `gpt-*` maps to OpenAI, `claude-*` to Anthropic, `deepseek-*` to DeepSeek, `gemini-*` to Google, `mistral*`/`codestral*` to Mistral, and `grok*` to xAI. Setting a model is enough:
 
 ```ruby
 # Resolves to DeepSeek automatically.
@@ -78,6 +79,18 @@ ActiveGenie::Scorer.call(text, criteria, config: { llm: { model: 'deepseek-flash
 
 # Resolves to OpenRouter automatically (never to OpenAI directly).
 ActiveGenie::Scorer.call(text, criteria, config: { llm: { model: 'openai/gpt-5.6-luna' } })
+```
+
+#### TrustedRouter
+
+TrustedRouter takes `vendor/model` names too; its models are listed at [api.trustedrouter.com/v1/models](https://api.trustedrouter.com/v1/models). When OpenRouter has a key as well, name the provider:
+
+```ruby
+ActiveGenie.configure do |config|
+  config.providers.default = :trustedrouter
+  config.providers.trustedrouter.api_key = ENV['TRUSTEDROUTER_API_KEY']
+  config.providers.trustedrouter.default_model = 'anthropic/claude-haiku-5.5'
+end
 ```
 
 #### Local servers (Ollama, llama.cpp, LM Studio, vLLM)
@@ -144,6 +157,7 @@ end
 | Google | JSON schema (`response_mime_type`) | N/A | Native JSON mode | Yes |
 | DeepSeek | Yes | Yes (`'auto'`) | No | Yes |
 | OpenRouter | Yes | Yes (`'auto'`) | No | Yes |
+| TrustedRouter | Yes | Yes (`'auto'`) | No | Yes |
 | Local | Yes | Yes (`'auto'`) | Yes (`json_object`) | No |
 | Azure OpenAI | Yes | Yes (`'auto'`) | No | Yes (`api-key` header) |
 | Mistral | Yes | Yes (`'auto'`) | No | Yes |
@@ -170,6 +184,7 @@ Provider-specific settings:
 | Anthropic | `anthropic_version` | `'2023-06-01'` | Value sent in the `anthropic-version` header. |
 | OpenRouter | `http_referer` | `ENV['OPENROUTER_HTTP_REFERER']` | Optional `HTTP-Referer` attribution header. |
 | OpenRouter | `app_title` | `ENV['OPENROUTER_APP_TITLE']` | Optional `X-Title` attribution header. |
+| TrustedRouter | `app_title` | `ENV['TRUSTEDROUTER_APP_TITLE']` or `'ActiveGenie'` | Value sent in the `X-Title` attribution header. |
 | Azure OpenAI | `api_version` | `ENV['AZURE_OPENAI_API_VERSION']` or `'2024-10-21'` | Value sent in the `api-version` query parameter. |
 | Azure OpenAI | `deployment` | `ENV['AZURE_OPENAI_DEPLOYMENT']` | Alias for `default_model` (deployment name in the URL path). |
 | AWS Bedrock | `region` | `ENV['AWS_REGION']`, `ENV['AWS_DEFAULT_REGION']`, or `'us-east-1'` | AWS region for endpoint URL and SigV4 credential scope. |

@@ -6,6 +6,7 @@ require_relative 'providers/google_config'
 require_relative 'providers/anthropic_config'
 require_relative 'providers/deepseek_config'
 require_relative 'providers/openrouter_config'
+require_relative 'providers/trustedrouter_config'
 require_relative 'providers/local_config'
 require_relative 'providers/azure_config'
 require_relative 'providers/mistral_config'
@@ -26,6 +27,7 @@ module ActiveGenie
         anthropic: Providers::AnthropicConfig,
         deepseek: Providers::DeepseekConfig,
         openrouter: Providers::OpenrouterConfig,
+        trustedrouter: Providers::TrustedrouterConfig,
         local: Providers::LocalConfig,
         azure: Providers::AzureConfig,
         mistral: Providers::MistralConfig,
